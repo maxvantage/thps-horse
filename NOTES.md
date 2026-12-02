@@ -1,0 +1,210 @@
+# THPS HORSE spots mod: notes
+
+## Start here (status as of 2026-12-01)
+
+**What exists:** a UE4SS Lua mod for THPS 3+4 ("HORSE Shuffle") that makes HORSE use every eligible start spot
+on a level once before any repeat. Working in-game on Alcatraz; other levels verified offline only.
+- Mod source: `mod\HorseSpotsTool\Scripts\main.lua`. End-user package: `package\HorseShuffle\` (zip in `dist\`).
+- Installed on this PC in **dev mode** (UE4SS on-screen window, console/cheat add-ons on, hot reload on) via
+  `scripts\ue4ss.ps1`. For normal play, run `package\HorseShuffle\Install.cmd` once with the game closed: it
+  re-installs in **play mode** (no window, only our mod) and keeps the same files/locations.
+- No Claude needed to play: UE4SS + the script load automatically with the game.
+
+**Next planned step (user, 2026-12-01): extend to THPS 1+2.** Suggested order: install UE4SS in THPS12
+(`.\scripts\ue4ss.ps1 -Game THPS12 -Action install`; check the log for engine version + hooks; 1+2 is an older
+UE4 (pak V8B, ~4.22-4.24), so UE4SS may need a custom config), play a local HORSE game, Ctrl+J/Ctrl+K dumps, find
+1+2's HORSE game mode and player-start class + how it marks HORSE-eligible starts, then generalise main.lua
+(class names / mode bit per game) and add a THPS12 option to the package installer.
+Public repo: https://github.com/maxvantage/thps-horse
+
+**Next time, depending on what you want:**
+- *Check another level worked:* after playing, run `.\scripts\ue4ss.ps1 -Game THPS34 -Action pull`, then look at
+  `dumps\THPS34\spots\horse_turns.csv` (bag_note column counts down "N of M left") and `starts_<level>.csv`.
+- *Add brand-new spots:* in-game press Ctrl+P where you want a spot (writes `out\captures.csv`). To do: a spots
+  file per level that the script turns into extra HORSE-eligible starts at level load (spawn `AlcatrazPlayerStart`
+  with bit 13 set, or move/clone an existing start). Not started.
+- *After a game update:* if the game crashes at launch, uninstall (`Uninstall.cmd` or
+  `.\scripts\ue4ss.ps1 -Game THPS34 -Action uninstall`), then look for a newer UE4SS release and update the URL +
+  SHA-256 in `package\HorseShuffle\install.ps1` and `tools\`. Re-check the class/property names below with a fresh
+  UE4SS object dump (Ctrl+J in dev mode).
+- *THPS 1+2:* not started. Same approach likely (UE4SS, find its player-start class and mode flags); its exe is
+  SteamStub-encrypted on disk but UE4SS works at runtime.
+- *Before any in-game test of script changes:* `tools\venv\Scripts\python.exe -I scripts\luacheck.py <lua>` and
+  `tools\venv\Scripts\python.exe -I scripts\simbag.py 26` (also `--sublevel`, `--no-horse`).
+- *Rebuild the Python venv if `tools\` is gone:* `python -m venv tools\venv` then
+  `tools\venv\Scripts\python.exe -m pip install pycryptodome numpy unicorn capstone lupa`.
+
+---
+
+Original goal (superseded, kept for history): add extra HORSE start spots to THPS 1+2 and THPS 3+4 (Steam),
+file-replacement mod pak only. Never touch the game folders; the only thing that goes in is
+`Base\Content\Paks\~mods\zz_HorseSpots_P.pak` (after confirmation). The pak route was blocked by AES encryption;
+with permission we switched to UE4SS in `Base\Binaries\Win64` (see "UE4SS route").
+
+## Step 1: installs (verified 2026-12-01)
+
+Steam library: `C:\Program Files (x86)\Steam` (from `steamapps\libraryfolders.vdf`).
+
+| Game | AppID | Folder | Steam build | Archives | Pak version (repak) | Encrypted |
+|---|---|---|---|---|---|---|
+| THPS 1+2 | 2395210 | `steamapps\common\THPS12` | 12545762 | 45 x `pakchunkN-WindowsNoEditor.pak`, no .utoc/.ucas, no .sig | V8B (UE 4.22-4.24 era) | yes, index encrypted |
+| THPS 3+4 | 2545710 | `steamapps\common\THPS34` | 19788261 | 56 base + `pakchunkNoptional` paks, no .utoc/.ucas, no .sig | V11 (UE 4.26/4.27) | yes, index encrypted |
+
+- Exes: `Base\Binaries\Win64\THPS12.exe`, `THPS34.exe`. No version resource (FileVersion blank).
+- No `.sig` files, so pak signature checks are probably off (mod paks should load, matching the Nexus 3+4 mods).
+- No existing `~mods` folder in either game yet.
+- IoStore not used, so retoc is not needed.
+
+## Tools (in `tools\`)
+
+- repak v0.2.3 `tools\repak\repak.exe` (zip sha256 verified against release `.sha256`)
+  - from https://github.com/trumank/repak/releases/download/v0.2.3/repak_cli-x86_64-pc-windows-msvc.zip
+- UAssetGUI v1.1.0 `tools\UAssetGUI.exe` from https://github.com/atenfyr/UAssetGUI/releases/download/v1.1.0/UAssetGUI.exe
+
+## Commands used
+
+```powershell
+# installs
+Get-Content 'C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf'
+Get-Content 'C:\Program Files (x86)\Steam\steamapps\appmanifest_2395210.acf'   # and _2545710
+# pak info (fails without key -> reports version + encryption)
+.\tools\repak\repak.exe info "C:\Program Files (x86)\Steam\steamapps\common\THPS12\Base\Content\Paks\pakchunk44-WindowsNoEditor.pak"
+.\tools\repak\repak.exe info "C:\Program Files (x86)\Steam\steamapps\common\THPS34\Base\Content\Paks\pakchunk47-WindowsNoEditor.pak"
+```
+
+## AES key status (2026-12-01)
+
+- FModel/Unreal-Game-Keys: no THPS entry (only lists one game; points to a cs.rin.ru thread, which we don't use).
+- Web searches: no published key for either game found.
+- Nexus pages return 403 to automated fetch, but load fine in the in-app browser. Checked 2026-12-01:
+  - Nexus slugs: `tonyhawksproskater34`, `tonyhawksproskater1and2`.
+  - No AES key published in: Tony Soprano (34/mods/10) readme + comments, THPSPro (34/mods/1) description,
+    THPS 1+2 top-mods list, TAI (1and2/mods/101).
+  - Soprano readme credits the "THPS1+2 Modding Discord"; THPSPro credits GHFear (author of AESKeyFinder/AESDumpster)
+    -> the community likely pulled keys from the exe themselves.
+- Decision (user, 2026-12-01): option 2a, get the key from our own copy. AESDumpster 1.3 is online-only (would upload
+  the exe), older builds unverified, so we wrote our own read-only scanners instead (`scripts\`).
+
+### Key extraction attempts
+
+Setup: `python -m venv tools\venv; tools\venv\Scripts\python.exe -m pip install pycryptodome numpy`
+All key tests decrypt the first 16 bytes of a pak's index with AES-256-ECB; the right key gives an int32 length
+followed by `../../../` (the mount point). `scripts\testkey.py <pak> <key...>` tests given keys.
+
+- Every pak in both games has key GUID all zeros (= default key only). `scripts\pakguids.py <Paks dir>`
+- THPS12.exe: `.text` entropy 8.000 = encrypted on disk by SteamStub (`.bind` section). Static scan impossible.
+- THPS34.exe: `.text` not encrypted (entropy 6.9) despite `.bind`. Static scans found **no** key:
+  - `scripts\findkey.py`: 8 x `mov dword [mem], imm32` runs + every 4-aligned 32-byte window in .rdata/.data
+  - `scripts\findkey2.py`: 4 x imm64 runs, pairs of RIP-relative 16-byte SSE loads
+  - `scripts\findkey3.py`: stores clustered by displacement (covers AESDumpster's 4 signatures, gaps, any order)
+  - The 4 entropy hits from the simple scan are SHA-256 / SHA-224 / SM3 constants (AESDumpster's false-positive list).
+  - Conclusion: key is probably obfuscated / built at runtime.
+- Runtime approach: `scripts\memkey.py <THPS34.exe|THPS12.exe> <pak>` reads the running game's memory
+  (PROCESS_VM_READ only, no writes/injection) and tests random-looking 32-byte windows. Self-tested on a dummy
+  process with a planted key: found in 11 s. (Note: a venv python.exe is a launcher; target the real process.)
+- No anti-cheat in either install (no EAC/BattlEye files), so read-only memory scan is low risk.
+- Memory scan of running THPS 3+4 (2026-12-01, 2.57 GiB, 67M windows): **no key**. The default key is likely
+  rebuilt by a callback on each use and discarded, so it isn't resident.
+- `scripts\emukey.py` (unicorn emulation of candidate functions): first pass found nothing; second pass stopped
+  part-way (~107k of 341k functions, no hit). **Self-extraction stopped here (2026-12-01).**
+- Next: get the keys (or the method) from the THPS modding community (THPS1+2 Modding Discord, credited in
+  Nexus mods). Once a key is known: `tools\venv\Scripts\python.exe scripts\testkey.py <pak> <key>` to verify,
+  then continue with step 2 (list/unpack with `repak --aes-key`).
+
+## UE4SS route (decided 2026-12-01)
+
+Why: a key is only needed to READ the original assets (to find/copy what to edit); UE4SS reads the live game
+objects instead, can show how HORSE spots are defined, may add spots at runtime from a Lua script (KB-sized
+mod, no level copies), and can show the player position for capturing spots.
+User allowed UE4SS files in `Base\Binaries\Win64` (exception to the "only a pak in ~mods" rule).
+
+- UE4SS v4.0.0 (2026-11-12) from https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0
+  - `UE4SS_v4.0.0.zip` sha256 251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45 (verified)
+  - `zCustomGameConfigs.zip` verified too; it has no THPS config.
+  - Staged at `tools\ue4ss-v4.0.0\` (dwmapi.dll 273 KB + ue4ss\ folder: UE4SS.dll, settings, default Lua mods).
+  - Staged settings changed: ConsoleEnabled=1, GuiConsoleEnabled=1, GuiConsoleVisible=1, GraphicsAPI=dx11.
+  - Keybinds: Ctrl+J object dump, Ctrl+K dump all actors (rebound from Ctrl+Num7 in staged
+    `ue4ss\Mods\Keybinds\Scripts\main.lua`; laptop has no numpad), O toggles GUI.
+- Install/remove: `.\scripts\ue4ss.ps1 -Game THPS34 -Action install|uninstall|status`
+  (only touches `dwmapi.dll` + `ue4ss\` in that game's `Base\Binaries\Win64`; won't overwrite a foreign dwmapi.dll).
+- UE4SS writes its log/cache/dumps inside `Binaries\Win64\ue4ss\`, so uninstall removes those too.
+- Gotcha: Windows PowerShell 5 `Set-Content -Encoding utf8` writes a BOM; UE4SS's Lua loader rejects it
+  ("unexpected symbol near '<\239>'"). Write Lua/ini files BOM-free
+  (`[IO.File]::WriteAllText(path, text, (New-Object Text.UTF8Encoding $false))`).
+- Installed in THPS34 2026-12-01; log: Engine 4.27 detected, all core hooks found except ConsoleManagerSingleton
+  (only matters for cvars). Console is enabled by ConsoleEnablerMod: Tilde or F10.
+- A `steam_appid.txt` (7 bytes) appeared in `Binaries\Win64` on first launch with UE4SS; check whether UE4SS
+  created it, and remove it on uninstall if so.
+
+## Step 2 findings: how HORSE spots are defined (THPS 3+4, from UE4SS dumps 2026-12-01)
+
+Dumps copied to `dumps\THPS34\` (UE4SS_ObjectDump.txt via Ctrl+J, actor CSV via Ctrl+K), taken in a local
+HORSE game on Alcatraz.
+- Game mode: native `/Script/Base.HorseGameMode` -> BP `/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C`.
+  It has NO spot list (only turn/score/HORSE-word logic). `HorseGameState` holds turn/score state.
+- Spots = **actors placed in each level**: class `/Script/Base.AlcatrazPlayerStart` (subclass of PlayerStart),
+  one extra property `GameModeFlags` (int bitmask).
+- `ESubGameMode`: Invalid 0, FrontEnd 1, Classic 2, Competition 3, FreeSkate 4, SingleSession 5, SpeedRun 6,
+  Intermission 7, TrickAttack 8, ScoreChallenge 9, ComboChallenge 10, ComboMambo 11, Graffiti 12, **Horse 13**,
+  Hawk 14, KingOfTheHill 15, Tag 16, Slap 17, Tutorial 18, CreateAParkGoals 19.
+  GameModeFlags = bitmask, bit (1<<mode) set = mode allowed (values print negative because bits 20-31 are set).
+- Ctrl+L dump of Alcatraz (`dumps\THPS34\spots\starts_Alcatraz.csv`), 20 placed starts:
+  - `AlcatrazPlayerStart` 0xFFF1FFF4: nearly all modes incl. Classic/FreeSkate/SingleSession + **Horse** (main start)
+  - `AlcatrazPlayerStart10..20` (11 scattered) 0xFFF1B080: Intermission, Graffiti, **Horse**, KOTH, Tag only
+  - `AlcatrazPlayerStart2..9` (8, grid) 0xFFF04F10: FreeSkate, TrickAttack, Score/Combo challenges, Hawk; **no Horse**
+  - So 12 starts already allow HORSE on Alcatraz, yet in play it feels like 3-4: the narrowing is in the
+    HORSE selection logic (or perception). Next: auto-log which start each HORSE turn uses.
+- Auto-log of a 1-player-vs-CPU HORSE game on Alcatraz (`dumps\THPS34\spots\horse_turns.csv`, 23 pawn-ready events =
+  2 per round, same spot for both players): 11 rounds -> starts 10,11,10,17,15,11,14,13,17,10,10.
+  Only 6 of 12 eligible starts used; repeats allowed incl. back-to-back. Looks like random-with-replacement among
+  HORSE-allowed starts (St10 4/11 is a bit high for uniform; small sample). => More variety needs MORE
+  HORSE-allowed starts at distinct positions (enabling the 8 grid starts is pointless: same spot).
+- UE4SS hot reload enabled (EnableHotReloadSystem = 1): Ctrl+R in-game reloads Lua mods, no restart needed.
+- Decision (user, 2026-12-01): DO change selection: use every eligible spot once before any repeats.
+- Test run2 (`*_run2.csv`): HORSE bit restricted to starts 12+16 at runtime -> every challenge after the first used
+  only 12/16. => **flags are read at pick time**, so runtime flag changes steer the native picker.
+  First challenge used St18: first pick happens at level load, before our script's +100/200 ms flag pass.
+- Spot is picked **once per challenge** (setter + challenger share it; new spot only after both went; holds across
+  all challenges in run1+run2). Trace: OnPlayerPawnReady per placement; AdvanceGameplayState between phases.
+- Shuffle bag (in HorseSpotsTool): after each placement, mark nearest start used and clear its HORSE bit; when all
+  originally-eligible starts are used, re-enable all except the last one (held back one pick, no back-to-back).
+  Used list persists across games on the same level, resets on level change. `SHUFFLE_BAG = true` in main.lua.
+- `scripts\luacheck.py <file.lua>`: compile-check with Lua 5.4 via lupa (pip install lupa) + BOM check.
+- run3 (`*_run3.csv`): bag did NOT run (recordPawn didn't return the placement, so bagOnPlacement never fired);
+  start 18 came up 3x over 2 games. Fixed.
+- `scripts\simbag.py [N]`: offline harness. Runs main.lua in Lua 5.4 with stubbed UE4SS APIs + the real Alcatraz
+  starts CSV, replays N challenges with a fake picker (uniform over starts with the HORSE bit, like the game) and
+  checks "no repeat within a cycle, no back-to-back". Run this before every in-game test.
+  Flags: `--sublevel` (starts in a streamed sub-level package), `--no-horse` (must leave flags untouched).
+- run4 (`*_run4.csv`, 2 games on Alcatraz, user playing both sides, one throwing): bag worked, 10 challenges ->
+  10 different starts (20,12,main,10,13,18,11,17,16,15). Only one HorseGameMode object for both games: playing
+  again without leaving the level reuses it; game 2 began at the spot game 1 ended on (5 placements at St18).
+- Hardening (2026-12-01) for "just works on every level": level identified from the live HorseGameMode (persistent
+  map), starts keyed by full object path (sub-level safe); does nothing unless a live HorseGameMode exists;
+  only counts a placement if within 200 cm of a start; auto-writes `starts_<level>.csv` at each HORSE game start;
+  TRACE off by default; horse_turns.csv gains a bag_note column ("N of M left", "same challenge", ...).
+  Verified offline (normal, --sublevel, --no-horse). NOT yet verified in-game on any level other than Alcatraz.
+- Known limits: first challenge after a level load isn't steered (picked at load); Ctrl+R mid-level forgets
+  which starts were originally eligible for already-used spots (only matters during development); online untested.
+- Alcatraz has 21 AlcatrazPlayerStart actors: a tight 3x3-ish grid near (6500..7100, 3550..3930, -2655)
+  (probably multiplayer spawns) plus ~11 scattered around the level.
+- Units: Unreal cm; rotation = Pitch/Yaw/Roll in degrees (starts only use Yaw).
+- Implication: adding spots = adding AlcatrazPlayerStart actors with the HORSE bit. Via pak that means
+  editing each level's .umap (needs key); via UE4SS we can spawn them at level load from a spots file.
+
+## HorseSpotsTool (our UE4SS Lua mod, source in `mod\HorseSpotsTool\`)
+
+- Ctrl+L: all PlayerStarts in current level -> `out\starts_<level>.csv` (name, class, pos, rot, flags, horse bit, tag)
+- Ctrl+P: local skater position/rotation appended to `out\captures.csv` (this is the in-game capture method)
+- Installed by `scripts\ue4ss.ps1 -Action install`; copy results back with `-Action pull` (-> `dumps\<Game>\spots\`).
+
+## Useful prior art (Nexus)
+
+- **THPSPro** by bAstimc: 3+4 = `tonyhawksproskater34/mods/1` (v1.1.2, 2026-10-22); 1+2 = `tonyhawksproskater1and2/mods/121`.
+  - Adds **custom restarts** (F2 set restart, F3 goto restart), free-roam cam, level menu, new goals.
+  - Installs as `Base\Content\Paks\~mods\THPSPRO\...\pakchunk0-<Name>_99_P.pak`, so subfolders of `~mods` load,
+    and paks with new Blueprint logic work.
+  - Its "USE AT OWN RISK, especially online" warning applies to us too.
+  - Its F2/F3 restart feature may already show a player position; possible in-game capture method (step 5).
+- Character mods install as `Base\Content\Paks\~mod(s)\pakchunk0-<Name>_00_P.pak`.
+- Game Pass path (for reference): `XboxGames\Tony Hawk's- Pro Skater- 3 + 4\Content\Base\Content\Paks`.

@@ -1,0 +1,17 @@
+# downloaded third-party tools, Python venv (re-creatable; see NOTES.md)
+tools/
+# game data dumps (large, and derived from the game's files - keep local, don't publish)
+dumps/
+# build output (attach the zip to a GitHub Release instead)
+dist/
+# mod runtime output
+mod/HorseSpotsTool/out/*.csv
+# AES-key research scripts (dead end; keep local, don't publish)
+scripts/findkey*.py
+scripts/memkey.py
+scripts/emukey.py
+scripts/testkey.py
+scripts/pakguids.py
+# local Claude settings
+.claude/settings.local.json
+__pycache__/
