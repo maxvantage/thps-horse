@@ -16,3 +16,4 @@ scripts/pakguids.py
 # local Claude settings
 .claude/settings.local.json
 __pycache__/
+mod/HorseFinaleTool/out/

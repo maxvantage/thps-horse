@@ -30,6 +30,16 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
   last attempt didn't finish. `out\layout.txt` records the trick feed's layout.
 - Offline test: `scripts\simscore.py`.
 
+**v1.2 (2026-12-27):**
+- `mod\HorseFinaleTool`: on game over, replaces `Menu_Horse_End_Turn_C.TurnStatusTextBox` ("You are a HORSE!") with two big boxes that grow and turn
+  gray -> red over 1.6 s, like the original games. Settings in `finale.txt` (re-read each time). Offline test: `scripts\simfinale.py`.
+- HorseScoreTool fix: v1.1 leaves "Going for N" up behind the results screen, because `AdvanceGameplayState` only fires after Continue. Now also hidden
+  on `ShowEndOfTurnUI`/`PrepareForOutro` (hooked on the BP class; the blueprint overrides them).
+- Finale look approved in game on 1+2 (blank copies of the end screen say "SWITCH TURNS"; wait for the visible one ending in the HORSE word). Slowed to 2.16 s, then 25% bigger (2.125 / 3.375), on request. Not yet played on 3+4.
+- Stutter fix (all three mods; user on 1+2: "very smooth"): `FindAllOf` walks every object, so results are remembered by path and looked up with
+  `StaticFindObject`; score line is prepared on the next-player screen and only shown at turn start. simbag.py prints the number of full searches.
+- Horse sound: not started. `UI_Menu_Results_Horse_Final_Appear_Play` exists (probably the generic sound heard now). Don't ship the original game's audio.
+
 Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).
 
 Public repo: https://github.com/maxvantage/thps-horse

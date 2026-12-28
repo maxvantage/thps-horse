@@ -51,6 +51,7 @@ local pc = {Pawn = pawn}
 function pc:IsValid() return true end
 local gm = {}
 function gm:IsValid() return true end
+function gm:GetCurrentPlayerController() return pc end
 function gm:GetFullName() return "BP_HorseGameMode_C /Game/Environments/THPS4/Alcatraz/Alcatraz.Alcatraz:PersistentLevel.BP_HorseGameMode_C_1" end
 local gmdef = {}
 function gmdef:IsValid() return true end
@@ -68,6 +69,16 @@ function StaticFindObject(path)
     cb({ToString=function() return "ESubGameMode::Graffiti" end}, ENUM_HORSE - 1)
     cb({ToString=function() return "ESubGameMode::Horse" end}, ENUM_HORSE)
   end}
+end
+SCANS = 0
+do local all, special = FindAllOf, StaticFindObject
+  FindAllOf = function(c) SCANS = SCANS + 1; return all(c) end
+  StaticFindObject = function(p)
+    if not p:find("^/Script/") and not p:find("BP_HorseGameMode_C$") then
+      for _, list in ipairs({STARTS, HORSE_LIVE and {gm} or {}}) do for _, o in ipairs(list) do
+        if o:GetFullName():match("^%S+%s+(.+)$") == p then return o end end end
+      return nil end
+    return special(p) end
 end
 function FindFirstOf(cls) return nil end
 function RegisterHook(path, fn) HOOKS[path] = fn end
@@ -127,6 +138,7 @@ no_b2b = K == 1 or all(a != b for a, b in zip(names, names[1:]))
 # with --ghosts some spots were used before unloading, so the first cycle is short: allow any cycle offset
 ok = no_b2b and (any(cycles_ok(names[j:]) for j in range(K)) if GHOSTS else cycles_ok(names))
 print('distinct spots:', K)
+print('full object searches:', G.SCANS)
 print('shuffle-bag property holds:', ok)
 if NOHORSE:
     print('flags untouched outside HORSE:', all(s.GameModeFlags == o for s, o in zip(starts, orig)))

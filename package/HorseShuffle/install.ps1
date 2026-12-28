@@ -4,7 +4,7 @@
 #   1. Finds THPS 1+2 and/or THPS 3+4 in your Steam libraries (installs into whichever you have).
 #   2. Downloads UE4SS v4.0.0 (an open-source Unreal Engine mod loader, MIT license) from its official GitHub
 #      release and checks its SHA-256 fingerprint.
-#   3. Copies UE4SS + the two HorseShuffle scripts (shuffle, score to beat) into  <game>\Base\Binaries\Win64\  (dwmapi.dll + ue4ss\ folder).
+#   3. Copies UE4SS + the three HorseShuffle scripts (shuffle, score to beat, big ending) into  <game>\Base\Binaries\Win64\  (dwmapi.dll + ue4ss\ folder).
 #   4. Turns UE4SS into "play mode": no extra window, its cheat/console add-ons off, only HorseShuffle on.
 # Nothing else in the game is changed. Run uninstall.ps1 (or Uninstall.cmd) to remove it again.
 #
@@ -82,18 +82,20 @@ try {
         $ini = $ini -replace '(?m)^ConsoleEnabled = \d', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = \d', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = \d', 'GuiConsoleVisible = 0'
         [IO.File]::WriteAllText($iniPath, $ini, $enc)
 
-        foreach ($mod in 'HorseSpotsTool', 'HorseScoreTool') {
+        foreach ($mod in 'HorseSpotsTool', 'HorseScoreTool', 'HorseFinaleTool') {
             $modSrc = Join-Path $here $mod; $modDst = Join-Path $bin "ue4ss\Mods\$mod"
             New-Item -ItemType Directory -Force (Join-Path $modDst 'Scripts'), (Join-Path $modDst 'out') | Out-Null
             Copy-Item (Join-Path $modSrc 'Scripts\main.lua') (Join-Path $modDst 'Scripts\main.lua') -Force
             Copy-Item (Join-Path $modSrc 'enabled.txt') (Join-Path $modDst 'enabled.txt') -Force
-            # keep a position the player has already adjusted
-            $pos = Join-Path $modSrc 'position.txt'; $posDst = Join-Path $modDst 'position.txt'
-            if ((Test-Path $pos) -and -not (Test-Path $posDst)) { Copy-Item $pos $posDst }
+            # keep settings the player has already adjusted
+            foreach ($file in 'position.txt', 'finale.txt') {
+                $set = Join-Path $modSrc $file; $setDst = Join-Path $modDst $file
+                if ((Test-Path $set) -and -not (Test-Path $setDst)) { Copy-Item $set $setDst }
+            }
         }
     }
 }
 finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
-Write-Host "`nDone! Start the game and play HORSE: every start spot on a level is used once before any repeats,`nand the score you're trying to beat is shown next to your own."
+Write-Host "`nDone! Start the game and play HORSE: every start spot on a level is used once before any repeats,`nand the score you're trying to beat is shown next to your own. Lose, and the ending is big and red, like the original games."
 Write-Host "To remove it later, run Uninstall.cmd."

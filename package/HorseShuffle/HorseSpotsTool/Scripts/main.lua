@@ -70,13 +70,32 @@ end
 local function startPath(s) return s:GetFullName():match("^%S+%s+(.+)$") or s:GetFullName() end
 local function startName(s) return s:GetFullName():match("PersistentLevel%.([%w_]+)$") or s:GetFName():ToString() end
 
+-- FindAllOf walks every object in the game, which can cost a visible hitch. So: search once, remember the object's path
+-- (never the object, which the game may delete), and look it up by path afterwards, which is instant.
+local paths = {}
+local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
+local function byPath(p)
+    local ok, o = pcall(StaticFindObject, p)
+    if ok and o and o:IsValid() then return o end
+    return nil
+end
+local function remembered(key, search)
+    local o = paths[key] and byPath(paths[key])
+    if o then return o end
+    o = search()
+    paths[key] = o and pathOf(o) or nil
+    return o
+end
+
 -- the live HORSE game mode (not the class default object), or nil when not in HORSE
-local function horseGameMode()
+local function searchGameMode()
     for _, gm in ipairs(FindAllOf("HorseGameMode") or {}) do
         if gm:IsValid() and not gm:GetFullName():find("Default__", 1, true) then return gm end
     end
     return nil
 end
+
+local function horseGameMode() return remembered("gamemode", searchGameMode) end
 
 -- the map the HORSE game is running on (from the game mode, which lives in the persistent level)
 local function currentLevel()
@@ -84,11 +103,21 @@ local function currentLevel()
     return gm and packageLevel(gm) or nil
 end
 
+local startPaths = nil                 -- paths of the placed starts; nil = search again
 local function placedStarts()
     local out = {}
+    if startPaths then
+        for _, p in ipairs(startPaths) do
+            local s = byPath(p)
+            if s then table.insert(out, s) end
+        end
+        if #out > 0 then return out end
+    end
     for _, s in ipairs(FindAllOf("PlayerStart") or {}) do
         if s:IsValid() and s:GetFullName():find(":PersistentLevel.", 1, true) then table.insert(out, s) end
     end
+    startPaths = {}
+    for _, s in ipairs(out) do table.insert(startPaths, startPath(s)) end
     return out
 end
 
@@ -152,6 +181,8 @@ end
 
 -- ---------------------------------------------------------------- placement / bag
 local function activePawn()
+    local ok, pawn = pcall(function() return horseGameMode():GetCurrentPlayerController().Pawn end)
+    if ok and pawn and pawn:IsValid() then return pawn end
     for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
         if pc:IsValid() then
             local pawn = pc.Pawn
@@ -235,7 +266,8 @@ local function dumpStarts()
         n = n + 1; nh = nh + oh
     end
     f:close()
-    log(string.format("wrote %d starts (%d HORSE-eligible) to %s", n, nh, path))
+    log(string.format("wrote %d starts (%d HORSE-eligible) to %s; quick lookup %s", n, nh, path,
+        byPath(startPath(starts[1])) and "works" or "NOT working (searching every time)"))
 end
 
 local function capture()
@@ -284,12 +316,20 @@ end
 resolveHorseMode()
 tryHooks()
 NotifyOnNewObject("/Script/Base.HorseGameMode", function()
+    paths, startPaths = {}, nil          -- new game mode = new level
     tryHooks()
     ExecuteWithDelay(200, function() ExecuteInGameThread(function() safe(applyFlags) end) end)
     ExecuteWithDelay(1500, function() ExecuteInGameThread(function() safe(dumpStarts) end) end)
 end)
+local applyQueued = false                -- a level creates its starts in a burst: handle them once, together
 NotifyOnNewObject("/Script/Base.AlcatrazPlayerStart", function()
-    ExecuteWithDelay(100, function() ExecuteInGameThread(function() safe(applyFlags) end) end)
+    startPaths = nil
+    if applyQueued then return end
+    applyQueued = true
+    ExecuteWithDelay(100, function() ExecuteInGameThread(function()
+        applyQueued, startPaths = false, nil
+        safe(applyFlags)
+    end) end)
 end)
 ExecuteInGameThread(function() safe(applyFlags) end) -- also on (hot) reload
 

@@ -3,7 +3,8 @@
 A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) that:
 
 - uses **every start spot on a level once before any repeats**, instead of picking randomly;
-- shows **the score you're trying to beat** beside your own climbing score.
+- shows **the score you're trying to beat** beside your own climbing score;
+- ends a lost game with **big red "YOU ARE A HORSE" text that grows toward you**, like the original games.
 
 - **Just want to play?** Use the ready-made package: [`package/HorseShuffle/`](package/HorseShuffle/README.md)
   (double-click `Install.cmd`), or get the zip from
@@ -20,6 +21,9 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
   restores them all once every one has been used, so the stock random picker can only choose unused spots.
 - A second script (`mod/HorseScoreTool/Scripts/main.lua`) reads `HorseGameState.CurrentComboScoreToBeat` and shows it in
   one extra text box added to the HUD, copying the game's own text style.
+- A third script (`mod/HorseFinaleTool/Scripts/main.lua`) replaces the small line on the final results screen with two
+  animated text boxes.
+- Searching all game objects is slow enough to cause stutter, so the scripts search once and then look objects up by path.
 - No game files are modified. The game's `.pak` archives are AES-encrypted and we never needed the key: UE4SS reads
   the live game objects instead.
 
@@ -29,10 +33,12 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
 |---|---|
 | `mod/HorseSpotsTool/` | The shuffle (Lua script + `enabled.txt`). Source of truth. |
 | `mod/HorseScoreTool/` | The score-to-beat line (Lua script, `position.txt`, `enabled.txt`). Source of truth. |
-| `package/HorseShuffle/` | End-user package: installer/uninstaller (downloads + verifies UE4SS v4.0.0), README, copies of both mods. |
+| `mod/HorseFinaleTool/` | The big ending (Lua script, `finale.txt`, `enabled.txt`). Source of truth. |
+| `package/HorseShuffle/` | End-user package: installer/uninstaller (downloads + verifies UE4SS v4.0.0), README, copies of all three mods. |
 | `scripts/ue4ss.ps1` | Dev install/uninstall/status/pull for this PC (UE4SS with on-screen GUI, hot reload). |
 | `scripts/simbag.py` | Offline test: runs the Lua script against stubbed UE4SS + real Alcatraz start data. |
 | `scripts/simscore.py` | Offline test of the score line, including its fallbacks. |
+| `scripts/simfinale.py` | Offline test of the big ending. |
 | `scripts/luacheck.py` | Lua 5.4 syntax + BOM check. |
 | `NOTES.md` | Findings, decisions, exact commands. |
 
@@ -41,6 +47,7 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
 - Shuffle tested in real games on School II, New York, Venice and Hangar (1+2) and Alcatraz, Canada and Airport (3+4).
   Other levels should work the same way.
 - Score line tested in real games on both.
+- Big ending and the v1.2 stutter fix tested in real games on 1+2; not yet played on 3+4.
 - Ideas for later: brand-new HORSE spots (Ctrl+P capture is built), online testing.
 
 Not affiliated with Activision or Iron Galaxy. Uses UE4SS (MIT): https://github.com/UE4SS-RE/RE-UE4SS

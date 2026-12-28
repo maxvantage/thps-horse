@@ -22,9 +22,14 @@ local function safe(fn, ...)
     if not ok then log("error: " .. tostring(e)) end
 end
 
-local function append(file, line)
-    local f = io.open(OUT .. file, "a")
-    if f then f:write(line .. "\n"); f:close() end
+-- log lines are kept in memory while someone is skating and written out between turns
+local queued = {}
+local function append(line) table.insert(queued, line) end
+local function flush()
+    if #queued == 0 then return end
+    local f = io.open(OUT .. "score_log.csv", "a")
+    if f then f:write(table.concat(queued, "\n") .. "\n"); f:close() end
+    queued = {}
 end
 local function readFile(path)
     local f = io.open(path, "r")
@@ -47,6 +52,26 @@ local function live(class, wanted)
 end
 local function onScreen(name) return name:find("/Engine/Transient", 1, true) end
 
+-- FindAllOf walks every object in the game, which can cost a visible hitch. So: search once, remember the object's path
+-- (never the object, which the game may delete), and look it up by path afterwards, which is instant.
+local paths = {}
+local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
+local function byPath(p)
+    local ok, o = pcall(StaticFindObject, p)
+    if ok and o and o:IsValid() then return o end
+    return nil
+end
+local function remembered(key, search)
+    local o = paths[key] and byPath(paths[key])
+    if o then return o end
+    o = search()
+    paths[key] = o and pathOf(o) or nil
+    return o
+end
+
+local function gameMode() return remembered("gamemode", function() return live("HorseGameMode") end) end
+local function gameState() return remembered("gamestate", function() return live("HorseGameState") end) end
+
 local function commas(n)
     local s = tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
     return (s:gsub("^,", ""))
@@ -58,17 +83,21 @@ local function getText(tb) return tb:GetText():ToString() end
 local lineBroken = false       -- true: use the "Horse" label instead
 local lineName = nil           -- full name of our text box (looked up again each time; no stale pointers)
 
-local function position()
+local posX, posY
+local ready                            -- "line name|text" already in place, so the turn start only has to show it
+local function position(reread)
+    if posX and not reread then return posX, posY end
     local t = readFile(POSITION) or ""
     local x, y = tonumber(t:match("x%s*=%s*([%d%.]+)")), tonumber(t:match("y%s*=%s*([%d%.]+)"))
     if not x or x > 1 then x = DEFAULT_X end
     if not y or y > 1 then y = DEFAULT_Y end
+    if x ~= posX or y ~= posY then posX, posY, ready = x, y, nil end
     return x, y
 end
 
 -- returns the shared HUD, the "Horse" label's text box, and the canvas it sits in
 local function sharedHud()
-    local hud = live("Widget_SharedHUD_C", onScreen)
+    local hud = remembered("hud", function() return live("Widget_SharedHUD_C", onScreen) end)
     if not hud then return nil end
     local label = hud.Widget_GameModeText
     if not label or not label:IsValid() then return nil end
@@ -121,8 +150,8 @@ local function makeLine(hud, label, canvas)
     return line
 end
 
--- text = nil hides the line
-local function showLine(text)
+-- text = nil hides the line; otherwise get it ready, and show it if `visible`
+local function showLine(text, visible)
     local hud, label, canvas = sharedHud()
     if not hud then
         if text then error("shared HUD not found") end
@@ -134,34 +163,20 @@ local function showLine(text)
         return
     end
     line = line or makeLine(hud, label, canvas)
-    place(line)
-    line:SetVisibility(SHOWN)
-    line.TextBlock_InputTextField:SetText(FText(text))
-end
-
--- once per launch: note where the game puts the trick feed, for fine-tuning
-local layoutLogged = false
-local function logLayout()
-    if layoutLogged then return end
-    layoutLogged = true
-    for _, s in ipairs(FindAllOf("CanvasPanelSlot") or {}) do
-        local w = s:IsValid() and s.Content
-        local n = w and w:IsValid() and w:GetFullName() or ""
-        if onScreen(n) and (n:find("TrickFeed", 1, true) or n:find("GameModeText$") or n:find("SharedHUDCanvas$")) then
-            local d = s.LayoutData
-            append("layout.txt", string.format("%s anchors %.3f,%.3f-%.3f,%.3f offsets %.1f,%.1f,%.1f,%.1f align %.2f,%.2f auto %s", n,
-                d.Anchors.Minimum.X, d.Anchors.Minimum.Y, d.Anchors.Maximum.X, d.Anchors.Maximum.Y,
-                d.Offsets.Left, d.Offsets.Top, d.Offsets.Right, d.Offsets.Bottom, d.Alignment.X, d.Alignment.Y, tostring(s.bAutoSize)))
-        end
+    if ready ~= lineName .. "|" .. text then
+        place(line)
+        line.TextBlock_InputTextField:SetText(FText(text))
+        ready = lineName .. "|" .. text
     end
+    if visible then line:SetVisibility(SHOWN) end
 end
 
 -- ---------------------------------------------------------------- fallback: under the "Horse" label
 local function findLabel()
-    local tb = live("TextBlock", function(name)
+    local tb = remembered("label", function() return live("TextBlock", function(name)
         return onScreen(name) and name:find("SharedHUD", 1, true)
             and name:find("Widget_GameModeText", 1, true) and not name:find("Ellipsis", 1, true)
-    end)
+    end) end)
     if tb then return tb end
     -- different layout: a HUD text block that currently reads "Horse"
     for _, o in ipairs(FindAllOf("TextBlock") or {}) do
@@ -192,46 +207,74 @@ end
 
 -- ---------------------------------------------------------------- turns
 local function update(event)
-    if not live("HorseGameMode") then
+    if not gameMode() then
         if lineName then showLine(nil) end
         return
     end
-    local gs = live("HorseGameState")
+    local gs = gameState()
     if not gs then return end
     local target, previous = gs.CurrentComboScoreToBeat, gs.PreviousComboScoreToBeat
     if math.type(target) ~= "integer" then log("score to beat not readable"); return end
     local shown = "-"
-    if not lineBroken and event == "advance" then
-        -- the two are equal while a turn is being played, and differ once it has ended
+    if not lineBroken and event ~= "new_mode" then
+        -- the two are equal while a turn is being played, and differ once it has ended.
+        -- Everything slow happens at "pawn_ready" (the next-player screen); "advance" (skating starts) only shows the line.
         local playing = target > 0 and target == previous
-        local ok, e = pcall(showLine, playing and (PREFIX .. commas(target)) or nil)
-        shown = playing and "line" or "hidden"
+        if event == "pawn_ready" then position(true) end
+        local ok, e = true, nil
+        if playing or event == "advance" then
+            ok, e = pcall(showLine, playing and (PREFIX .. commas(target)) or nil, event == "advance")
+        end
+        shown = not playing and "hidden" or event == "advance" and "line" or "prepared"
         if not ok then
             lineBroken = true
             log("score line failed, using the Horse label: " .. tostring(e))
         end
-        safe(logLayout)
     end
     if lineBroken then showUnderLabel(target); shown = "label" end
-    append("score_log.csv", string.format("%s,%s,%d,%s,%s,%s", os.date("%Y-%m-%d %H:%M:%S"), event, target,
+    append(string.format("%s,%s,%d,%s,%s,%s", os.date("%Y-%m-%d %H:%M:%S"), event, target,
         tostring(previous), tostring(gs.CurrentTurnScore), shown))
+    if event ~= "advance" then flush() end
 end
 
 local function later(ms, event)
     ExecuteWithDelay(ms, function() ExecuteInGameThread(function() safe(update, event) end) end)
 end
 
+-- the results screen comes up before the game moves on to the next turn, so hide the line as soon as a turn ends.
+-- (The game's blueprint replaces these functions, so its versions are hooked, once that class is loaded.)
+local TURN_END = { "PrepareForOutro", "ShowEndOfTurnUI" }
+local BP = "/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C"
+local function turnEnded()
+    ExecuteWithDelay(1, function() ExecuteInGameThread(function()
+        if lineName and not lineBroken then safe(showLine, nil) end
+    end) end)
+end
+local hookedClass = nil
+local function hookBlueprint()
+    local class = StaticFindObject(BP)
+    if not class or not class:IsValid() or class:GetAddress() == hookedClass then return end
+    hookedClass = class:GetAddress()
+    for _, fn in ipairs(TURN_END) do
+        if not pcall(RegisterHook, BP .. ":" .. fn, turnEnded) then log("could not hook " .. fn) end
+    end
+end
+
 local hooked = false
 local function tryHooks()
     if hooked then return end
     local ok = pcall(function()
-        RegisterHook("/Script/Base.HorseGameMode:OnPlayerPawnReady", function() later(600, "pawn_ready") end)
+        RegisterHook("/Script/Base.HorseGameMode:OnPlayerPawnReady", function()
+            later(600, "pawn_ready")
+            ExecuteWithDelay(50, function() ExecuteInGameThread(function() safe(hookBlueprint) end) end)
+        end)
     end)
     if not ok then return end
     hooked = true
     local ok2 = pcall(function()
         RegisterHook("/Script/Base.HorseGameMode:AdvanceGameplayState", function() later(300, "advance") end)
     end)
+    for _, fn in ipairs(TURN_END) do pcall(RegisterHook, "/Script/Base.HorseGameMode:" .. fn, turnEnded) end
     log(ok2 and "hooked HorseGameMode events" or "could not hook AdvanceGameplayState")
 end
 
@@ -240,6 +283,6 @@ if readFile(GUARD) == "trying" then
     log("the score line didn't finish last time; using the Horse label")
 end
 tryHooks()
-NotifyOnNewObject("/Script/Base.HorseGameMode", function() tryHooks() end)
-NotifyOnNewObject("/Script/Engine.GameModeBase", function() later(2000, "new_mode") end) -- hides the line outside HORSE
+NotifyOnNewObject("/Script/Base.HorseGameMode", function() paths = {}; tryHooks() end)
+NotifyOnNewObject("/Script/Engine.GameModeBase", function() paths = {}; later(2000, "new_mode") end) -- hides the line outside HORSE
 log("loaded")

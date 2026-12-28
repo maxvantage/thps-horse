@@ -49,7 +49,9 @@ function newHud()
   hud.Widget_GameModeText = top; label = top.TextBlock_InputTextField
 end
 made = 0
-function StaticFindObject() return { Create = function(_, h, cls, pc)
+function StaticFindObject(n)
+  if n:find("BP_HorseGameMode", 1, true) then return { IsValid = function() return true end, GetAddress = function() return 1 end } end
+  return { Create = function(_, h, cls, pc)
   if createFails then return nil end
   made = made + 1; line = box("/Engine/Transient.X.Widget_Alcatraz_TextBox_C_" .. made, ""); return line end } end
 function reset(guard)
@@ -67,6 +69,17 @@ function ev(name, target, previous)
   gs.CurrentComboScoreToBeat = target; gs.PreviousComboScoreToBeat = previous
   hooks["/Script/Base.HorseGameMode:" .. name]() end
 function kids() return #canvas.kids end
+local function LISTS() local l = {}; for _, v in pairs(objs) do l[#l+1] = v end; return l end
+SCANS = 0
+do local all, special = FindAllOf, StaticFindObject
+  FindAllOf = function(c) SCANS = SCANS + 1; return all(c) end
+  StaticFindObject = function(p)
+    if not p:find("^/Script/") and not p:find("BP_HorseGameMode_C$") then
+      for _, list in ipairs(LISTS()) do for _, o in ipairs(list) do
+        if o:GetFullName():match("^%S+%s+(.+)$") == p then return o end end end
+      return nil end
+    return special(p) end
+end
 '''
 OUT = 'ue4ss/Mods/HorseScoreTool/'
 def start(guard=None):
@@ -78,15 +91,18 @@ ADV, PAWN = 'AdvanceGameplayState', 'OnPlayerPawnReady'
 g = start()
 g.ev(PAWN, 0, 0); g.ev(ADV, 0, 0); assert g.line is None and g.kids() == 1
 g.ev(ADV, 6238, 0); assert g.line is None                    # setter's turn ended
-g.ev(PAWN, 6238, 6238); assert g.line is None                # "next player" screen
+g.ev(PAWN, 6238, 6238); assert g.line.vis == 1               # "next player" screen: ready but hidden
 g.ev(ADV, 6238, 6238); assert g.line.vis == 3 and g.line.TextBlock_InputTextField.cur == 'Going for 6,238' and g.line.Style == 7
 assert abs(g.line.Slot.LayoutData.Anchors.Minimum.Y - 0.841) < 1e-9 and g.line.Slot.LayoutData.Alignment.Y == 1
 g.ev(ADV, 97088, 6238); assert g.line.vis == 1               # turn ended
-g.files[OUT + 'position.txt'] = 'x=0.5\ny=0.75\n'
+g.files[OUT + 'position.txt'] = 'x=0.5\ny=0.75\n'; g.ev(PAWN, 97088, 97088); assert g.line.vis == 1   # ready, not shown
+n = g.SCANS
 g.ev(ADV, 97088, 97088); assert g.line.vis == 3 and g.line.TextBlock_InputTextField.cur == 'Going for 97,088'
 assert abs(g.line.Slot.LayoutData.Anchors.Minimum.Y - 0.75) < 1e-9
-assert g.made == 1 and g.kids() == 2
+assert g.made == 1 and g.kids() == 2 and g.SCANS == n             # starting a turn searches nothing
 assert g.label.cur == 'Horse' and g.label.sets == 0
+# the results screen: hidden as soon as the turn ends, before the game state moves on
+g.hooks['/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C:ShowEndOfTurnUI'](); assert g.line.vis == 1
 # new level: a new HUD gets its own line; leaving HORSE hides it
 g.newHud(); g.ev(ADV, 1234567, 1234567); assert g.made == 2 and g.kids() == 2 and g.line.TextBlock_InputTextField.cur == 'Going for 1,234,567'
 g.horse(False); g.notify['/Script/Engine.GameModeBase'](); assert g.line.vis == 1

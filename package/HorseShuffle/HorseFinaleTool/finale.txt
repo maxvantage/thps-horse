@@ -1,0 +1,5 @@
+seconds=2.16
+top_size=2.125
+word_size=3.375
+top_y=0.635
+word_y=0.755
