@@ -38,6 +38,14 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
 - Finale look approved in game on 1+2 (blank copies of the end screen say "SWITCH TURNS"; wait for the visible one ending in the HORSE word). Slowed to 2.16 s, then 25% bigger (2.125 / 3.375), on request. Not yet played on 3+4.
 - Stutter fix (all three mods; user on 1+2: "very smooth"): `FindAllOf` walks every object, so results are remembered by path and looked up with
   `StaticFindObject`; score line is prepared on the next-player screen and only shown at turn start. simbag.py prints the number of full searches.
+- **`mod\HorseTurnsTool` (v1.3, 2026-12-27; not yet played on 3+4):** one press between turns instead of two.
+  Hides `Menu_Horse_End_Turn_C`, calls its own `BndEvt__Button_Continue_...` function, and adds a recap line to `Menu_Horse_Next_Turn_C`.
+  Success = `AdvanceGameplayState` runs (it runs once per Continue press on either screen). Never presses on the game-over screen; after two ignored
+  presses it shows the game's screen again. Settings in `turns.txt` (`merge=0` = off). Offline test: `scripts\simturns.py`.
+  First in-game test on 1+2 worked (5 turns). Stutter at turn end came from `FindAllOf` every 0.5 s while waiting 1.5-4.3 s for the screen to open;
+  now driven by a hook on the screen's own `Show` (also in HorseFinaleTool), no searching. Recap text: "went for N and made it / missed it". User: "noticeably better all around".
+  The score in the recap is yellow: separate text boxes (one colour each), measured with `GetDesiredSize` and placed side by side; falls back to one
+  white box. The yellow was released before being seen in game.
 - Horse sound: not started. `UI_Menu_Results_Horse_Final_Appear_Play` exists (probably the generic sound heard now). Don't ship the original game's audio.
 
 Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).

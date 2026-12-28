@@ -83,8 +83,13 @@ local function later(ms, fn) ExecuteWithDelay(ms, function() ExecuteInGameThread
 
 -- ---------------------------------------------------------------- the end-of-turn screen
 local screenPaths = nil                -- nil = search again
+local opened = nil                     -- path of the results screen the game last opened (it tells us, see hookBlueprint)
 local function screens()
     local out = {}
+    if opened then                     -- no need to search
+        local w = byPath(opened)
+        return w and { w } or out
+    end
     if screenPaths then
         for _, p in ipairs(screenPaths) do
             local w = byPath(p)
@@ -303,6 +308,7 @@ local lastEnd = -10
 local function turnEnded()
     if os.clock() - lastEnd < 0.5 then return end
     lastEnd = os.clock()
+    if opened then return end          -- the game will tell us when the screen opens
     for _, ms in ipairs({ 150, 700, 1500, 3000 }) do later(ms, check) end
 end
 
@@ -316,13 +322,17 @@ local function hookBlueprint()
     for _, fn in ipairs({ "ShowEndOfTurnUI", "PrepareForOutro" }) do
         if not pcall(RegisterHook, BP .. ":" .. fn, turnEnded) then log("could not hook " .. fn) end
     end
+    pcall(RegisterHook, "/Game/UI/Widgets/Horse/Menu_Horse_End_Turn.Menu_Horse_End_Turn_C:Show", function(context)
+        safe(function() opened = pathOf(context:get()) end)
+        for _, ms in ipairs({ 50, 400, 1200 }) do later(ms, check) end
+    end)
 end
 
 local hooked = false
 local function tryHooks()
     if hooked then return end
     hooked = pcall(RegisterHook, "/Script/Base.HorseGameMode:OnPlayerPawnReady", function()
-        later(50, function() cleanUp(); hookBlueprint() end)
+        later(50, function() cleanUp(); hookBlueprint(); gameState() end)
     end)
     if not hooked then return end
     for _, fn in ipairs({ "ShowEndOfTurnUI", "PrepareForOutro" }) do

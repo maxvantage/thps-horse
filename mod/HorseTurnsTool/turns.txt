@@ -1,0 +1,4 @@
+merge=1
+pause_ms=100
+recap_y=0.73
+recap_size=30

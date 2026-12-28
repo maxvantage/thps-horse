@@ -68,6 +68,7 @@ function build(text, word)
     IsVisible = function() return realUp end, GetOwningPlayer = function() return nil end })
   gs = obj("HorseGameState", "/Game/L.L:PersistentLevel.HGS", { bGameOver = false, HorseWord = FText(word) })
 end
+function table_from_screen() return { get = function() return screen end } end
 function fire(n, bp) hooks[(bp and "/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C:" or "/Script/Base.HorseGameMode:") .. n]() end
 local function LISTS() local l = {}; for _, v in pairs(objs) do l[#l+1] = v end; return l end
 SCANS = 0
@@ -122,4 +123,13 @@ assert len(g.made) == 2 and g.status.opacity == 0 and g.blank.opacity == 1 and n
 # never appears: gives up and says what it saw
 g = start(); g.realUp = False; g.gs.bGameOver = True; g.fire('ShowEndOfTurnUI', True); g['pass'](30)
 assert len(g.made) == 0 and any('candidate' in p for p in g.prints.values())
+# the game says when the screen opens: found without searching, and the next game works too
+SHOW = '/Game/UI/Widgets/Horse/Menu_Horse_End_Turn.Menu_Horse_End_Turn_C:Show'
+g = start('You earned the letter X', 'HORSE'); L_open = g.hooks[SHOW]
+opened = lambda: L_open(g.table_from_screen())
+opened(); g['pass'](3); assert len(g.made) == 0                        # an ordinary turn
+g.gs.bGameOver = True; g.status.TextBlock_InputTextField.cur = 'You are a HORSE!'
+n = g.SCANS; g.fire('ShowEndOfTurnUI', True); g['pass'](4); assert len(g.made) == 0 and g.SCANS == n
+opened(); g['pass'](4); assert len(g.made) == 2 and g.status.opacity == 0 and not problems(g), problems(g)
+g.gs.bGameOver = False; g.fire('OnPlayerPawnReady', False); g['pass'](1); assert len(g.canvas.kids) == 0 and g.status.opacity == 1
 print('all finale checks passed')

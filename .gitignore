@@ -17,3 +17,4 @@ scripts/pakguids.py
 .claude/settings.local.json
 __pycache__/
 mod/HorseFinaleTool/out/
+mod/HorseTurnsTool/out/
