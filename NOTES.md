@@ -53,6 +53,12 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
   (UE4SS v4.0.0 tracks deletions, see LuaUObject.hpp). simbag: 5925 slow searches before, 3 after. Retest in THPS12 (2026-12-27): no freezes; long frames at turn changes are 30-57 ms, our part 0-14 ms;
   Published as v1.3.1. v1.2 and v1.3 have the freeze.
 - Earned letter in the recap grows 1.5x and turns gray -> red like the ending (`letter_*` in `turns.txt`; played on 1+2 and 3+4). The letter sound is lost with the skipped screen; user is OK with that.
+- **v1.3.2 (2026-12-27):** v1.0-v1.3.1 installers overwrote an existing UE4SS's `mods.txt`/settings (switching other mods off) and their uninstallers deleted
+  the whole `ue4ss` folder, other mods included. Now: install only adds missing files and refuses a different UE4SS version; uninstall removes our four mods, and UE4SS only if
+  nothing else is in there (`package/HorseShuffle/ue4ss-files.txt` = path + sha256 of the 19 files in UE4SS v4.0.0; regenerate it when updating UE4SS) and no other add-on is on.
+  On this PC's THPS34, uninstall will keep UE4SS because of the dev dumps in `ue4ss\`. Tested on dummy folders: fresh, upgrade, other mods, plain UE4SS, other version, mod added later.
+  Also: the last recap no longer stays on screen after `merge=0` or a give-up.
+- Considered and postponed: one shared helper file for the four mods (same code copied in each); do it only with the next big feature, since it means retesting both games.
 - Horse sound: not started. `UI_Menu_Results_Horse_Final_Appear_Play` exists (probably the generic sound heard now). Don't ship the original game's audio.
 
 Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).

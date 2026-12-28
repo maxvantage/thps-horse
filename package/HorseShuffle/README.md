@@ -34,6 +34,7 @@ With it, you see all 12 before any comes back. (Many levels have 8.)
 The installer downloads **UE4SS**, a widely used, open-source mod loader for Unreal Engine games, from its official
 GitHub page, and checks that the download is exactly the expected file before installing. It puts two things in
 each game's folder (`THPS12` and/or `THPS34`, under `Base\Binaries\Win64\`): a file called `dwmapi.dll` and a folder called `ue4ss`.
+Already use UE4SS v4.0.0 for other mods? They and your settings are left as they are.
 
 ## Play
 
@@ -72,13 +73,13 @@ Everything is in `ue4ss\Mods\HorseTurnsTool\` in the game's folder.
 
 ## Uninstall
 
-Close the game, then double-click **`Uninstall.cmd`**. It removes `dwmapi.dll` (only if it's the UE4SS one) and
-the `ue4ss` folder. Nothing else.
+Close the game, then double-click **`Uninstall.cmd`**. It removes HORSE Shuffle, and also UE4SS (`dwmapi.dll`
+and the `ue4ss` folder) if nothing else is using it. If you have other mods in there, they and UE4SS stay.
 
 ## If something goes wrong
 
-- **The game won't start or crashes at launch:** run `Uninstall.cmd`. The game will be back to normal. A game
-  update may have broken UE4SS; check for a newer HORSE Shuffle or UE4SS version.
+- **The game won't start or crashes at launch:** run `Uninstall.cmd`. The game will be back to normal
+  (if it kept UE4SS because of other mods, remove `dwmapi.dll` too). A game update may have broken UE4SS; check for a newer HORSE Shuffle or UE4SS version.
 - **"Going for ..." shows up under "Horse" at the top of the screen:** that's the built-in backup, used when the normal
   line couldn't be added. To try the normal one again, close the game and delete
   `ue4ss\Mods\HorseScoreTool\out\line_guard.txt`.

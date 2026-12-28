@@ -39,7 +39,7 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
 | `mod/HorseScoreTool/` | The score-to-beat line (Lua script, `position.txt`, `enabled.txt`). Source of truth. |
 | `mod/HorseFinaleTool/` | The big ending (Lua script, `finale.txt`, `enabled.txt`). Source of truth. |
 | `mod/HorseTurnsTool/` | One press between turns (Lua script, `turns.txt`, `enabled.txt`). Source of truth. |
-| `package/HorseShuffle/` | End-user package: installer/uninstaller (downloads + verifies UE4SS v4.0.0), README, copies of all four mods. |
+| `package/HorseShuffle/` | End-user package: installer/uninstaller (downloads + verifies UE4SS v4.0.0, leaves other UE4SS mods alone), README, copies of all four mods. |
 | `scripts/ue4ss.ps1` | Dev install/uninstall/status/pull for this PC (UE4SS with on-screen GUI, hot reload). |
 | `scripts/simbag.py` | Offline test: runs the Lua script against stubbed UE4SS + real Alcatraz start data. |
 | `scripts/simscore.py` | Offline test of the score line, including its fallbacks. |

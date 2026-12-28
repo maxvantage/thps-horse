@@ -152,6 +152,7 @@ local broken = readFile(GUARD) == "trying"
 local job = 0                          -- goes up when a turn ends or a new game starts; older waits then stop
 local waiting = false                  -- between the end of a turn and the game moving on
 local recap = nil
+local popRun = 0                       -- goes up whenever a running letter animation must stop
 
 local function statusText(screen)
     local ok, t = pcall(function() return screen.TurnStatusTextBox.TextBlock_InputTextField:GetText():ToString() end)
@@ -255,12 +256,27 @@ local function skipResults()
     guarded()
 end
 
+local boxes = {}                       -- path of a next-player screen -> { piece name -> path of our text box on it }
+-- take the last recap off; the game may use the same next-player screen again
+local function hideRecap()
+    popRun = popRun + 1
+    for _, mine in pairs(boxes) do
+        for _, p in pairs(mine) do
+            local box = byPath(p)
+            if box then box:SetVisibility(HIDDEN); box:SetRenderOpacity(1.0) end
+        end
+    end
+end
+
 local lastEnd = -10
 local function turnEnded()
-    if broken or current.merge == 0 or os.clock() - lastEnd < 0.5 then return end
+    if os.clock() - lastEnd < 0.5 then return end
     lastEnd, endedAt = os.clock(), os.clock()
+    recap = nil
+    safe(hideRecap)                    -- also when switched off, or the old text would stay
+    if broken or current.merge == 0 then return end
     job = job + 1
-    recap, waiting = nil, true
+    waiting = true
     if told then return end            -- the game will say when the screen opens; until then, do nothing at all
     local id, tries = job, 0
     local function look()
@@ -285,7 +301,6 @@ local function canvasOf(widget)
 end
 
 local WIDGETS = "/Script/UMG.Default__WidgetBlueprintLibrary"
-local boxes = {}                       -- path of a next-player screen -> { piece name -> path of our text box on it }
 local plain = readFile(YELLOW_GUARD) == "trying"   -- true: one white text box instead of pieces with a yellow score
 
 -- a hidden text box in the style of `like`, centred on (0.5, recap_y); made once per screen
@@ -322,7 +337,6 @@ end
 local function setText(box, text) box.TextBlock_InputTextField:SetText(FText(text)) end
 
 -- the earned letter: starts gray and as big as the rest of the line, then grows toward the viewer and turns red
-local popRun = 0                       -- goes up whenever a running animation must stop
 local function nextFrame(fn)
     if not pcall(ExecuteInGameThreadAfterFrames, 1, fn) then
         ExecuteWithDelay(16, function() ExecuteInGameThread(fn) end)
@@ -409,14 +423,7 @@ local yellowProven = false
 local function showRecap(screen)
     local key = pathOf(screen)
     boxes[key] = boxes[key] or {}
-    local function hideAll()
-        for _, p in pairs(boxes[key]) do
-            local box = byPath(p)
-            if box then box:SetVisibility(HIDDEN); box:SetRenderOpacity(1.0) end
-        end
-    end
-    popRun = popRun + 1
-    hideAll()
+    hideRecap()
     if not recap then return end
     local size = math.max(8, math.floor(current.recap_size + 0.5))
     if not plain and recap:gsub("^Player %d", ""):find("%d") then
@@ -426,7 +433,7 @@ local function showRecap(screen)
         if ok and shown then return end
         plain = true
         note("could not make the score yellow, using one white line: " .. tostring(shown))
-        hideAll()
+        hideRecap()
     end
     local box = piece(screen, "all", screen.Text_SetMatch, size)
     setText(box, recap)

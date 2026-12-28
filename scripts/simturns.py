@@ -161,4 +161,17 @@ for t, want in TURNS: g.endTurn(*t, False, 0.3); g['pass'](14); assert recap(g) 
 assert len(g.nextS.kids) == 6, len(g.nextS.kids)    # before, score, after, second, letter, all: each made once
 # the next player starts before the letter has finished: the animation stops, nothing breaks
 g = start(); g.endTurn(100, 0, 'J', False); g['pass'](2.0); g.startNext(); g['pass'](3); assert not g.errors() and not red(g), g.errors()
+# switched off during a game, or given up: the old recap must not stay on the next player's screen
+for reuse in (True, False):
+    for off in (True, False):
+        for wh in (True, False):
+            g = start(wh); g.reuse = reuse; g.endTurn(0, 100, None, False); g['pass'](14); assert recap(g); g.startNext(); g['pass'](1)
+            if off: g.files[DIR + 'turns.txt'] = 'merge=0'
+            else: g.ignoreClicks = 99
+            for i, t in enumerate([(100, 0, 'J'), (0, 55, None), (55, 900, None)]):
+                g.endTurn(*t, False); g['pass'](14)
+                if not g.nextS.vis: g.moveOn(); g['pass'](4)
+                assert i == 0 or recap(g) is None, (reuse, off, wh, i, recap(g))
+                g.startNext(); g['pass'](1)
+            assert not g.errors(), g.errors()
 print('all turn-screen checks passed')

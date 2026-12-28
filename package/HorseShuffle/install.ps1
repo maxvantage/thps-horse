@@ -6,6 +6,8 @@
 #      release and checks its SHA-256 fingerprint.
 #   3. Copies UE4SS + the four HorseShuffle scripts (shuffle, score to beat, big ending, quicker turns) into  <game>\Base\Binaries\Win64\  (dwmapi.dll + ue4ss\ folder).
 #   4. Turns UE4SS into "play mode": no extra window, its cheat/console add-ons off, only HorseShuffle on.
+# If UE4SS v4.0.0 is already there (an older HORSE Shuffle, or your own mods), it is kept as it is, with its mods and
+# settings, and only the four scripts are added or updated.
 # Nothing else in the game is changed. Run uninstall.ps1 (or Uninstall.cmd) to remove it again.
 #
 # Usage: double-click Install.cmd, or:  powershell -ExecutionPolicy Bypass -File install.ps1 [-GameDir <path to THPS12 or THPS34>]
@@ -66,21 +68,35 @@ try {
         if ((Test-Path $dll) -and (Get-FileHash $dll -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $src 'dwmapi.dll') -Algorithm SHA256).Hash) {
             throw "There is already a different dwmapi.dll in $bin (another mod?). Not overwriting it."
         }
+        $core = Join-Path $bin 'ue4ss\UE4SS.dll'
+        if ((Test-Path $core) -and (Get-FileHash $core -Algorithm SHA256).Hash -ne (Get-FileHash (Join-Path $src 'ue4ss\UE4SS.dll') -Algorithm SHA256).Hash) {
+            throw "There is already a different version of UE4SS in $bin (used by another mod?). Not overwriting it."
+        }
     }
     foreach ($g in $found) {
         $bin = $g.Bin; $dll = Join-Path $bin 'dwmapi.dll'
         Write-Host "Installing into $bin ..."
-        Copy-Item (Join-Path $src 'dwmapi.dll') $dll -Force
-        Copy-Item (Join-Path $src 'ue4ss') $bin -Recurse -Force
+        # copy only what isn't there yet: an existing UE4SS may hold other people's mods and settings
+        $isNew = @{}
+        foreach ($f in Get-ChildItem $src -Recurse -File) {
+            $rel = $f.FullName.Substring($src.Length).TrimStart('\'); $dst = Join-Path $bin $rel
+            if (Test-Path -LiteralPath $dst) { continue }
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
+            Copy-Item -LiteralPath $f.FullName $dst
+            $isNew[$rel] = $true
+        }
 
         # play mode: only HorseShuffle (written without a BOM; UE4SS rejects BOMs)
         $enc = New-Object System.Text.UTF8Encoding($false)
         $mods = "CheatManagerEnablerMod : 0`nConsoleCommandsMod : 0`nConsoleEnablerMod : 0`nSplitScreenMod : 0`nLineTraceMod : 0`nBPML_GenericFunctions : 0`nBPModLoaderMod : 0`n`n; Built-in keybinds, do not move up!`nKeybinds : 0`n"
-        [IO.File]::WriteAllText((Join-Path $bin 'ue4ss\Mods\mods.txt'), $mods, $enc)
+        if ($isNew['ue4ss\Mods\mods.txt']) { [IO.File]::WriteAllText((Join-Path $bin 'ue4ss\Mods\mods.txt'), $mods, $enc) }
+        else { Write-Host "  UE4SS is already there: keeping its mods and settings." }
         $iniPath = Join-Path $bin 'ue4ss\UE4SS-settings.ini'
-        $ini = [IO.File]::ReadAllText($iniPath)
-        $ini = $ini -replace '(?m)^ConsoleEnabled = \d', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = \d', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = \d', 'GuiConsoleVisible = 0'
-        [IO.File]::WriteAllText($iniPath, $ini, $enc)
+        if ($isNew['ue4ss\UE4SS-settings.ini']) {
+            $ini = [IO.File]::ReadAllText($iniPath)
+            $ini = $ini -replace '(?m)^ConsoleEnabled = \d', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = \d', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = \d', 'GuiConsoleVisible = 0'
+            [IO.File]::WriteAllText($iniPath, $ini, $enc)
+        }
 
         foreach ($mod in 'HorseSpotsTool', 'HorseScoreTool', 'HorseFinaleTool', 'HorseTurnsTool') {
             $modSrc = Join-Path $here $mod; $modDst = Join-Path $bin "ue4ss\Mods\$mod"
