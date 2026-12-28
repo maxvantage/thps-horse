@@ -46,6 +46,13 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
   now driven by a hook on the screen's own `Show` (also in HorseFinaleTool), no searching. Recap text: "went for N and made it / missed it". User: "noticeably better all around".
   The score in the recap is yellow: separate text boxes (one colour each), measured with `GetDesiredSize` and placed side by side; falls back to one
   white box. The yellow was released before being seen in game.
+  Yellow score confirmed in game on 1+2. A tiny stutter remains at the end and start of a turn; measuring it with `scripts\perf\perf.py on|report|off THPS12`
+  (dev only: timed copies of the mods; **run `off` afterwards**).
+- **Measured (2026-12-27): `StaticFindObject` by path costs ~22 ms per call in game, it is NOT instant.** v1.2/v1.3 HorseSpotsTool therefore froze the
+  game 0.7 s at most turn changes and up to 1.7 s at new challenges (33+ lookups each). Fix (after v1.3): keep the objects themselves and check `IsValid` + full name
+  (UE4SS v4.0.0 tracks deletions, see LuaUObject.hpp). simbag: 5925 slow searches before, 3 after. Retest in THPS12 (2026-12-27): no freezes; long frames at turn changes are 30-57 ms, our part 0-14 ms;
+  Published as v1.3.1. v1.2 and v1.3 have the freeze.
+- Earned letter in the recap grows 1.5x and turns gray -> red like the ending (`letter_*` in `turns.txt`; installed on THPS12, not yet seen in game). The letter sound is lost with the skipped screen; user is OK with that.
 - Horse sound: not started. `UI_Menu_Results_Horse_Final_Appear_Play` exists (probably the generic sound heard now). Don't ship the original game's audio.
 
 Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).

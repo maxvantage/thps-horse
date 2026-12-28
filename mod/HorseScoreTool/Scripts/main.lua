@@ -52,15 +52,34 @@ local function live(class, wanted)
 end
 local function onScreen(name) return name:find("/Engine/Transient", 1, true) end
 
--- FindAllOf walks every object in the game, which can cost a visible hitch. So: search once, remember the object's path
--- (never the object, which the game may delete), and look it up by path afterwards, which is instant.
-local paths = {}
-local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
-local function byPath(p)
-    local ok, o = pcall(StaticFindObject, p)
-    if ok and o and o:IsValid() then return o end
+-- Searching for an object is slow, by class (FindAllOf) and by path (StaticFindObject) alike: about 22 ms each, more than
+-- a whole frame. So: search once, keep the object, and check it before every use. IsValid is reliable for objects the game
+-- has deleted (UE4SS keeps track of that), and comparing the name catches a new object that reuses the old one's place.
+local kept = {}                        -- path -> { the object, its full name }
+local function keep(path, o) kept[path] = { o, o:GetFullName() }; return o end
+local function pathOf(o)
+    local name = o:GetFullName()
+    local path = name:match("^%S+%s+(.+)$") or name
+    kept[path] = { o, name }
+    return path
+end
+-- instant: only finds objects that went through pathOf or findByPath before, and still exist
+local function byPath(path)
+    local k = kept[path]
+    if not k then return nil end
+    if k[1]:IsValid() and k[1]:GetFullName() == k[2] then return k[1] end
+    kept[path] = nil
     return nil
 end
+-- slow the first time: for classes, functions and default objects
+local function findByPath(path)
+    local o = byPath(path)
+    if o then return o end
+    local ok, found = pcall(StaticFindObject, path)
+    if ok and found and found:IsValid() then return keep(path, found) end
+    return nil
+end
+local paths = {}
 local function remembered(key, search)
     local o = paths[key] and byPath(paths[key])
     if o then return o end
@@ -134,7 +153,7 @@ local function makeLine(hud, label, canvas)
     writeFile(GUARD, "trying")
     local pc = hud:GetOwningPlayer()
     if not pc or not pc:IsValid() then pc = live("PlayerController") end
-    local line = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(hud, label:GetClass(), pc)
+    local line = findByPath("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(hud, label:GetClass(), pc)
     if not line or not line:IsValid() then error("text box was not created") end
     for _, prop in ipairs({ "Style", "Color", "Shadow", "Outline", "OverrideOutlineColor", "OutlineColor",
                             "OverrideFontSize", "FontSizeOverride", "Justification" }) do
@@ -252,7 +271,7 @@ local function turnEnded()
 end
 local hookedClass = nil
 local function hookBlueprint()
-    local class = StaticFindObject(BP)
+    local class = findByPath(BP)
     if not class or not class:IsValid() or class:GetAddress() == hookedClass then return end
     hookedClass = class:GetAddress()
     for _, fn in ipairs(TURN_END) do
@@ -283,6 +302,6 @@ if readFile(GUARD) == "trying" then
     log("the score line didn't finish last time; using the Horse label")
 end
 tryHooks()
-NotifyOnNewObject("/Script/Base.HorseGameMode", function() paths = {}; tryHooks() end)
-NotifyOnNewObject("/Script/Engine.GameModeBase", function() paths = {}; later(2000, "new_mode") end) -- hides the line outside HORSE
+NotifyOnNewObject("/Script/Base.HorseGameMode", function() paths, kept = {}, {}; tryHooks() end)
+NotifyOnNewObject("/Script/Engine.GameModeBase", function() paths, kept = {}, {}; later(2000, "new_mode") end) -- hides the line outside HORSE
 log("loaded")

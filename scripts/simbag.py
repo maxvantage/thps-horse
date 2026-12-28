@@ -32,7 +32,7 @@ function print(s) table.insert(LOG, s) end
 local function vec(x,y,z) return {X=x,Y=y,Z=z} end
 local function mkstart(name, x, y, z, yaw, flags)
   local o = {name=name, x=x, y=y, z=z, yaw=yaw, GameModeFlags=flags}
-  function o:IsValid() return true end
+  function o:IsValid() return not self.gone end
   function o:GetFullName() return "AlcatrazPlayerStart " .. STARTPKG .. ":PersistentLevel." .. self.name end
   function o:GetFName() local n=self.name; return {ToString=function() return n end} end
   function o:GetClass() return {GetFName=function() return {ToString=function() return "AlcatrazPlayerStart" end} end} end
@@ -74,6 +74,7 @@ SCANS = 0
 do local all, special = FindAllOf, StaticFindObject
   FindAllOf = function(c) SCANS = SCANS + 1; return all(c) end
   StaticFindObject = function(p)
+    SCANS = SCANS + 1
     if not p:find("^/Script/") and not p:find("BP_HorseGameMode_C$") then
       for _, list in ipairs({STARTS, HORSE_LIVE and {gm} or {}}) do for _, o in ipairs(list) do
         if o:GetFullName():match("^%S+%s+(.+)$") == p then return o end end end
@@ -115,7 +116,7 @@ random.seed(1)
 seq = []
 for c in range(N):
     if GHOSTS and c == 3:
-        L.execute('local n = {}; for i, s in ipairs(STARTS) do if i % 2 == 0 then table.insert(n, s) end end; STARTS = n')
+        L.execute('local n = {}; for i, s in ipairs(STARTS) do if i % 2 == 0 then table.insert(n, s) else s.gone = true end end; STARTS = n')
         starts = [G.STARTS[i + 1] for i in range(len(G.STARTS))]; seq = []
     elig = [i for i, s in enumerate(starts) if s.GameModeFlags & HB]
     assert elig, f'challenge {c + 1}: NO HORSE start left for the game to pick'
@@ -138,7 +139,8 @@ no_b2b = K == 1 or all(a != b for a, b in zip(names, names[1:]))
 # with --ghosts some spots were used before unloading, so the first cycle is short: allow any cycle offset
 ok = no_b2b and (any(cycles_ok(names[j:]) for j in range(K)) if GHOSTS else cycles_ok(names))
 print('distinct spots:', K)
-print('full object searches:', G.SCANS)
+print('slow searches:', G.SCANS)
+assert NOHORSE or G.SCANS < 10, 'too many slow searches: each one is a visible hitch'
 print('shuffle-bag property holds:', ok)
 if NOHORSE:
     print('flags untouched outside HORSE:', all(s.GameModeFlags == o for s, o in zip(starts, orig)))

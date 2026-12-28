@@ -43,8 +43,8 @@ local function box(name, s, size)
   return b end
 made = {}
 function StaticFindObject(n)
-  if n:find("BP_HorseGameMode", 1, true) then return { IsValid = function() return true end, GetAddress = function() return 1 end } end
-  return { Create = function() if createFails then return nil end
+  if n:find("BP_HorseGameMode", 1, true) then return { IsValid = function() return true end, GetAddress = function() return 1 end, GetFullName = function() return "Class " .. n end } end
+  return { IsValid = function() return true end, GetFullName = function() return 'Lib ' .. n end, Create = function() if createFails then return nil end
     local b = box("/Engine/Transient.X.Box_" .. #made + 1, "", 40); made[#made+1] = b; return b end } end
 function build(text, word)
   local H = "/Engine/Transient.X.Menu_Horse_End_Turn_C_1"
@@ -75,6 +75,7 @@ SCANS = 0
 do local all, special = FindAllOf, StaticFindObject
   FindAllOf = function(c) SCANS = SCANS + 1; return all(c) end
   StaticFindObject = function(p)
+    SCANS = SCANS + 1
     if not p:find("^/Script/") and not p:find("BP_HorseGameMode_C$") then
       for _, list in ipairs(LISTS()) do for _, o in ipairs(list) do
         if o:GetFullName():match("^%S+%s+(.+)$") == p then return o end end end

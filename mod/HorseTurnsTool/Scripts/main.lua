@@ -16,10 +16,13 @@ local HIDDEN, SHOWN = 1, 3             -- ESlateVisibility: Collapsed, HitTestIn
 local END, NEXT = "Menu_Horse_End_Turn", "Menu_Horse_Next_Turn"
 local TICK, RETRY, GIVE_UP = 50, 1.5, 7.0      -- ms, seconds, seconds (counted from when the screen opens)
 local SEARCH_EVERY, SEARCHES = 2500, 8  -- ms; only if the game has never told us about a screen opening
+local GRAY, RED = { 0.35, 0.35, 0.35 }, { 1.0, 0.02, 0.02 }     -- an earned letter goes from gray to red, like the big ending
 local SETTINGS = {
     merge = 1,                         -- 0 = leave the game's two screens alone
     pause_ms = 100,                    -- wait this long after the results screen is up
     recap_y = 0.73, recap_size = 30,   -- recap line: height on the screen (0 = top, 1 = bottom) and font size
+    letter_size = 1.5,                 -- an earned letter grows to this many times the size of the line...
+    letter_seconds = 1.3, letter_delay = 0.4,      -- ...in this time, after this wait (the screen is still fading in)
 }
 
 -- ---------------------------------------------------------------- helpers
@@ -56,10 +59,31 @@ local function settings()
     return s
 end
 local function later(ms, fn) ExecuteWithDelay(ms, function() ExecuteInGameThread(function() safe(fn) end) end) end
-local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
-local function byPath(p)
-    local ok, o = pcall(StaticFindObject, p)
-    if ok and o and o:IsValid() then return o end
+-- Searching for an object is slow, by class (FindAllOf) and by path (StaticFindObject) alike: about 22 ms each, more than
+-- a whole frame. So: search once, keep the object, and check it before every use. IsValid is reliable for objects the game
+-- has deleted (UE4SS keeps track of that), and comparing the name catches a new object that reuses the old one's place.
+local kept = {}                        -- path -> { the object, its full name }
+local function keep(path, o) kept[path] = { o, o:GetFullName() }; return o end
+local function pathOf(o)
+    local name = o:GetFullName()
+    local path = name:match("^%S+%s+(.+)$") or name
+    kept[path] = { o, name }
+    return path
+end
+-- instant: only finds objects that went through pathOf or findByPath before, and still exist
+local function byPath(path)
+    local k = kept[path]
+    if not k then return nil end
+    if k[1]:IsValid() and k[1]:GetFullName() == k[2] then return k[1] end
+    kept[path] = nil
+    return nil
+end
+-- slow the first time: for classes, functions and default objects
+local function findByPath(path)
+    local o = byPath(path)
+    if o then return o end
+    local ok, found = pcall(StaticFindObject, path)
+    if ok and found and found:IsValid() then return keep(path, found) end
     return nil
 end
 -- slow (walks every object), so only used as a fallback, and only between turns
@@ -164,15 +188,16 @@ end
 
 -- the button's own "clicked" function; the number in its name can differ between the games
 local clickName = nil
-local function pressContinue(screen)
-    if not clickName then
-        local class = "/Game/UI/Widgets/Horse/" .. END .. "." .. END .. "_C:"
-        for i = 0, 30 do
-            local name = "BndEvt__Button_Continue_K2Node_ComponentBoundEvent_" .. i .. "_OnButtonClickedEvent__DelegateSignature"
-            if byPath(class .. name) then clickName = name; break end
-        end
-        if not clickName then error("the Continue action was not found") end
+local function findClick()
+    local class = "/Game/UI/Widgets/Horse/" .. END .. "." .. END .. "_C:"
+    for i = 0, 30 do
+        local name = "BndEvt__Button_Continue_K2Node_ComponentBoundEvent_" .. i .. "_OnButtonClickedEvent__DelegateSignature"
+        if findByPath(class .. name) then clickName = name; return end
     end
+end
+local function pressContinue(screen)
+    if not clickName then findClick() end
+    if not clickName then error("the Continue action was not found") end
     screen[clickName](screen)
 end
 
@@ -259,6 +284,7 @@ local function canvasOf(widget)
     return nil
 end
 
+local WIDGETS = "/Script/UMG.Default__WidgetBlueprintLibrary"
 local boxes = {}                       -- path of a next-player screen -> { piece name -> path of our text box on it }
 local plain = readFile(YELLOW_GUARD) == "trying"   -- true: one white text box instead of pieces with a yellow score
 
@@ -271,7 +297,7 @@ local function piece(screen, name, like, size)
     if not canvas then error("no canvas on the next player's screen") end
     local pc = screen:GetOwningPlayer()
     if not pc or not pc:IsValid() then pc = search("PlayerController")[1] end
-    box = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(screen, like:GetClass(), pc)
+    box = findByPath(WIDGETS):Create(screen, like:GetClass(), pc)
     if not box or not box:IsValid() then error("recap line was not created") end
     for _, prop in ipairs({ "Style", "Color", "Shadow", "Outline", "OverrideOutlineColor", "OutlineColor", "Justification" }) do
         pcall(function() box[prop] = like[prop] end)
@@ -295,7 +321,36 @@ end
 
 local function setText(box, text) box.TextBlock_InputTextField:SetText(FText(text)) end
 
--- "words 1,234 words" on one line with the score in yellow, and optionally a second line under it. A text box has one
+-- the earned letter: starts gray and as big as the rest of the line, then grows toward the viewer and turns red
+local popRun = 0                       -- goes up whenever a running animation must stop
+local function nextFrame(fn)
+    if not pcall(ExecuteInGameThreadAfterFrames, 1, fn) then
+        ExecuteWithDelay(16, function() ExecuteInGameThread(fn) end)
+    end
+end
+local function popLetter(box, fit, from)
+    popRun = popRun + 1
+    local id, last, elapsed = popRun, os.clock(), -current.letter_delay
+    local function step()
+        if id ~= popRun then return end
+        local now = os.clock()
+        elapsed = elapsed + math.min(now - last, 0.034)        -- a late frame slows the motion instead of making it jump
+        last = now
+        local t = math.max(0, math.min(elapsed / math.max(current.letter_seconds, 0.01), 1))
+        local ok = safe(function()
+            if not box:IsValid() then popRun = popRun + 1; return end
+            local u = t - 1                                    -- 0..1 with a small overshoot near the end
+            local s = fit * (from + (1 - from) * (1 + 2.2 * u * u * u + 1.2 * u * u))
+            box:SetRenderScale({ X = s, Y = s })
+            box:SetColorAndOpacity({ R = GRAY[1] + (RED[1] - GRAY[1]) * t, G = GRAY[2] + (RED[2] - GRAY[2]) * t,
+                                     B = GRAY[3] + (RED[3] - GRAY[3]) * t, A = 1.0 })
+        end)
+        if ok and t < 1 then nextFrame(step) end
+    end
+    step()
+end
+
+-- "words 1,234 words" on one line with the score in yellow, and optionally "Earned the letter H" under it, H in red. A text box has one
 -- colour, so each part gets its own box; they are measured and put side by side. Returns false if they can't be measured.
 local function showPieces(screen, size)
     local first, second = recap:match("^([^\n]*)\n?(.*)$")
@@ -309,13 +364,18 @@ local function showPieces(screen, size)
     local function trim(t) return (t:gsub("^ +", ""):gsub(" +$", "")) end
     local rows = { { { "before", white, trim(before) }, { "score", yellow, score }, { "after", white, trim(after or "") } },
                    { { "second", white, second } } }
+    local earned, letter = second:match("^(Earned the letter) (.+)$")
+    if letter then rows[2] = { { "second", white, earned }, { "letter", white, letter, true } } end
     local laid, height = {}, 0
+    local big = math.floor(size * math.max(current.letter_size, 1) + 0.5)      -- a real big font stays sharp
+    local popping = nil
     for r, row in ipairs(rows) do
         local parts, width = {}, 0
         for _, p in ipairs(row) do
             if p[3] ~= "" then
-                local box = piece(screen, p[1], p[2], size)
+                local box = piece(screen, p[1], p[2], p[4] and big or size)
                 setText(box, p[3])
+                if p[4] then popping = box end
                 box:SetRenderOpacity(0.0)
                 box:SetVisibility(SHOWN)               -- hidden boxes have no size
                 box:ForceLayoutPrepass()
@@ -324,7 +384,8 @@ local function showPieces(screen, size)
                 if type(w) ~= "number" or type(h) ~= "number" or w < 1 or h < 1 then return false end
                 if #parts > 0 then width = width + size * 0.38 end     -- a space
                 table.insert(parts, { box = box, x = width + w / 2 })
-                width, height = width + w, math.max(height, h)
+                width = width + w
+                if not p[4] then height = math.max(height, h) end
             end
         end
         laid[r] = { parts = parts, width = width }
@@ -333,8 +394,13 @@ local function showPieces(screen, size)
     for r, row in ipairs(laid) do
         for _, p in ipairs(row.parts) do
             p.box.Slot:SetPosition({ X = p.x - row.width / 2, Y = two and (r - 1.5) * height or 0.0 })
-            p.box:SetRenderOpacity(1.0)
+            if p.box ~= popping then p.box:SetRenderOpacity(1.0) end
         end
+    end
+    if popping then
+        local got = popping.TextBlock_InputTextField.Font.Size
+        popLetter(popping, type(got) == "number" and got > 0 and big / got or 1.0, size / big)
+        popping:SetRenderOpacity(1.0)
     end
     return true
 end
@@ -349,6 +415,7 @@ local function showRecap(screen)
             if box then box:SetVisibility(HIDDEN); box:SetRenderOpacity(1.0) end
         end
     end
+    popRun = popRun + 1
     hideAll()
     if not recap then return end
     local size = math.max(8, math.floor(current.recap_size + 0.5))
@@ -388,8 +455,9 @@ local BP = "/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C"
 
 -- blueprint classes can only be hooked once they are loaded, and again if the game reloads them
 local hookedClasses = {}
+local END_CLASS = "/Game/UI/Widgets/Horse/" .. END .. "." .. END .. "_C"
 local function hookClass(path, functions)
-    local class = byPath(path)
+    local class = findByPath(path)
     if not class or class:GetAddress() == hookedClasses[path] then return end
     hookedClasses[path] = class:GetAddress()
     for fn, callback in pairs(functions) do
@@ -430,7 +498,7 @@ end
 
 local function newGame()
     job, recapJob = job + 1, recapJob + 1
-    waiting, recap, statePath, seen, boxes, faded = false, nil, nil, {}, {}, {}
+    waiting, recap, statePath, seen, boxes, faded, kept = false, nil, nil, {}, {}, {}, {}
 end
 
 local hooked = false
@@ -443,10 +511,12 @@ local function tryHooks()
             hookBlueprints()
             current = settings()
             gameState()
+            findByPath(WIDGETS)
+            if not clickName and hookedClasses[END_CLASS] then findClick() end
         end)
     end)
     if not hooked then return end
-    pcall(RegisterHook, MODE .. ":AdvanceGameplayState", function() waiting = false end)
+    pcall(RegisterHook, MODE .. ":AdvanceGameplayState", function() waiting = false; popRun = popRun + 1 end)
     pcall(RegisterHook, MODE .. ":ShowEndOfTurnUI", turnEnded)
     pcall(RegisterHook, MODE .. ":ShowNextTurnUI", nextTurnScreen)
 end

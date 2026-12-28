@@ -67,18 +67,37 @@ local function packageLevel(obj)
     return obj:GetFullName():match("/Game/[^%.]+/([^/%.]+)%.[^:]+:PersistentLevel")
 end
 
-local function startPath(s) return s:GetFullName():match("^%S+%s+(.+)$") or s:GetFullName() end
 local function startName(s) return s:GetFullName():match("PersistentLevel%.([%w_]+)$") or s:GetFName():ToString() end
 
--- FindAllOf walks every object in the game, which can cost a visible hitch. So: search once, remember the object's path
--- (never the object, which the game may delete), and look it up by path afterwards, which is instant.
-local paths = {}
-local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
-local function byPath(p)
-    local ok, o = pcall(StaticFindObject, p)
-    if ok and o and o:IsValid() then return o end
+-- Searching for an object is slow, by class (FindAllOf) and by path (StaticFindObject) alike: about 22 ms each, more than
+-- a whole frame. So: search once, keep the object, and check it before every use. IsValid is reliable for objects the game
+-- has deleted (UE4SS keeps track of that), and comparing the name catches a new object that reuses the old one's place.
+local kept = {}                        -- path -> { the object, its full name }
+local function keep(path, o) kept[path] = { o, o:GetFullName() }; return o end
+local function pathOf(o)
+    local name = o:GetFullName()
+    local path = name:match("^%S+%s+(.+)$") or name
+    kept[path] = { o, name }
+    return path
+end
+-- instant: only finds objects that went through pathOf or findByPath before, and still exist
+local function byPath(path)
+    local k = kept[path]
+    if not k then return nil end
+    if k[1]:IsValid() and k[1]:GetFullName() == k[2] then return k[1] end
+    kept[path] = nil
     return nil
 end
+-- slow the first time: for classes, functions and default objects
+local function findByPath(path)
+    local o = byPath(path)
+    if o then return o end
+    local ok, found = pcall(StaticFindObject, path)
+    if ok and found and found:IsValid() then return keep(path, found) end
+    return nil
+end
+local paths = {}
+local startPath = pathOf
 local function remembered(key, search)
     local o = paths[key] and byPath(paths[key])
     if o then return o end
@@ -266,8 +285,7 @@ local function dumpStarts()
         n = n + 1; nh = nh + oh
     end
     f:close()
-    log(string.format("wrote %d starts (%d HORSE-eligible) to %s; quick lookup %s", n, nh, path,
-        byPath(startPath(starts[1])) and "works" or "NOT working (searching every time)"))
+    log(string.format("wrote %d starts (%d HORSE-eligible) to %s", n, nh, path))
 end
 
 local function capture()
@@ -316,7 +334,7 @@ end
 resolveHorseMode()
 tryHooks()
 NotifyOnNewObject("/Script/Base.HorseGameMode", function()
-    paths, startPaths = {}, nil          -- new game mode = new level
+    paths, startPaths, kept = {}, nil, {}    -- new game mode = new level
     tryHooks()
     ExecuteWithDelay(200, function() ExecuteInGameThread(function() safe(applyFlags) end) end)
     ExecuteWithDelay(1500, function() ExecuteInGameThread(function() safe(dumpStarts) end) end)

@@ -7,7 +7,8 @@
 3. **A big ending like the original games.** When someone loses, "YOU ARE A / HORSE" (or your own word) grows toward
    you and turns from gray to red.
 4. **One button press between turns instead of two.** The results screen after each turn is skipped, and the next player's
-   screen says what happened instead: "Player 2 went for 1,618 and made it".
+   screen says what happened instead: "Player 2 went for 1,618 and made it". If they missed, the letter they earned
+   grows and turns red.
 
 **About the spots:** the game normally picks each challenge's start spot at random. That means the
 same few spots keep coming up, sometimes twice in a row. With HORSE Shuffle, **every HORSE start spot on the
@@ -66,7 +67,8 @@ Everything is in `ue4ss\Mods\HorseTurnsTool\` in the game's folder.
 
 - **Turn it off:** edit `turns.txt` in Notepad and change `merge=1` to `merge=0`. It's re-read every turn.
 - **Change it:** in the same file, `pause_ms` is a pause (in thousandths of a second) before moving on, and `recap_y` and
-  `recap_size` are the height and size of the line about the last turn.
+  `recap_size` are the height and size of the line about the last turn. `letter_size`, `letter_seconds` and `letter_delay`
+  are how big an earned letter gets, how long that takes, and the wait before it starts.
 
 ## Uninstall
 

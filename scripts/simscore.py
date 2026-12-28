@@ -11,7 +11,7 @@ io = { open = function(p, m)
   return { write=function(_, s) files[p] = (files[p] or "") .. s end, close=function() end } end }
 function FText(s) return { ToString = function() return s end } end
 local function obj(class, name, t)
-  t = t or {}; t.IsValid = function() return true end; t.GetFullName = function() return class .. " " .. name end
+  t = t or {}; t.IsValid = function() return not t.gone end; t.GetFullName = function() return class .. " " .. name end
   t.GetClass = function() return class end
   objs[class] = objs[class] or {}; table.insert(objs[class], t); return t end
 function FindAllOf(c) return objs[c] end
@@ -32,6 +32,7 @@ local function box(name, s) local b = obj("Widget_Alcatraz_TextBox_C", name)
 local n = 0
 function newHud()
   n = n + 1; local H = "/Engine/Transient.X.Widget_SharedHUD_C_" .. n
+  if hud then hud.gone, canvas.gone = true, true end
   objs.Widget_SharedHUD_C, objs.CanvasPanelSlot = {}, {}
   hud = obj("Widget_SharedHUD_C", H, { GetOwningPlayer = function() return nil end })
   canvas = obj("CanvasPanel", H .. ".WidgetTree.SharedHUDCanvas", { kids = {} })
@@ -50,8 +51,8 @@ function newHud()
 end
 made = 0
 function StaticFindObject(n)
-  if n:find("BP_HorseGameMode", 1, true) then return { IsValid = function() return true end, GetAddress = function() return 1 end } end
-  return { Create = function(_, h, cls, pc)
+  if n:find("BP_HorseGameMode", 1, true) then return { IsValid = function() return true end, GetAddress = function() return 1 end, GetFullName = function() return "Class " .. n end } end
+  return { IsValid = function() return true end, GetFullName = function() return 'Lib ' .. n end, Create = function(_, h, cls, pc)
   if createFails then return nil end
   made = made + 1; line = box("/Engine/Transient.X.Widget_Alcatraz_TextBox_C_" .. made, ""); return line end } end
 function reset(guard)
@@ -61,6 +62,7 @@ function reset(guard)
   newHud(); horse(true)
 end
 function horse(on)
+  for _, l in ipairs({ objs.HorseGameMode, objs.HorseGameState or {} }) do for i, o in ipairs(l) do if o ~= objs.HorseGameMode[1] then o.gone = true end end end
   objs.HorseGameMode = { objs.HorseGameMode[1] }; objs.HorseGameState = nil
   if on then obj("HorseGameMode", "/Game/L.L:PersistentLevel.HGM_1")
     gs = obj("HorseGameState", "/Game/L.L:PersistentLevel.HGS_1", {CurrentComboScoreToBeat=0, PreviousComboScoreToBeat=0, CurrentTurnScore=0}) end
@@ -74,6 +76,7 @@ SCANS = 0
 do local all, special = FindAllOf, StaticFindObject
   FindAllOf = function(c) SCANS = SCANS + 1; return all(c) end
   StaticFindObject = function(p)
+    SCANS = SCANS + 1
     if not p:find("^/Script/") and not p:find("BP_HorseGameMode_C$") then
       for _, list in ipairs(LISTS()) do for _, o in ipairs(list) do
         if o:GetFullName():match("^%S+%s+(.+)$") == p then return o end end end

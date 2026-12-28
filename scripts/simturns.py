@@ -39,15 +39,17 @@ local E, N = W .. "Menu_Horse_End_Turn.Menu_Horse_End_Turn_C", W .. "Menu_Horse_
 CLICK = "BndEvt__Button_Continue_K2Node_ComponentBoundEvent_4_OnButtonClickedEvent__DelegateSignature"
 obj("Class", B); obj("Class", E); obj("Class", N); if not noClick then obj("Function", E .. ":" .. CLICK) end
 function StaticFindObject(n)
-  if n:find("WidgetBlueprintLibrary") then return { Create = function() count = count + 1; made = box("/Engine/Transient.Box_" .. count, ""); return made end } end
+  SCANS = SCANS + 1
+  if n:find("WidgetBlueprintLibrary") then return { IsValid = function() return true end, GetFullName = function() return 'Lib ' .. n end, Create = function() count = count + 1; made = box("/Engine/Transient.Box_" .. count, ""); return made end } end
   for _, e in ipairs(objs) do if e.path == n and not e.o.gone then return e.o end end
   return nil end
 function box(name, s)
   local b = obj("Widget_Alcatraz_TextBox_C", name, { vis = 0 })
   b.TextBlock_InputTextField = { cur = s, Font = { Size = 30 }, GetText = function(x) return FText(x.cur) end, SetText = function(x, f) x.cur = f:ToString() end }
   b.SetVisibility = function(x, v) x.vis = v end
-  b.SetRenderScale = function() end
+  b.SetRenderScale = function(x, v) x.scale = v.X; x.first = x.first or v.X; x.most = math.max(x.most or 0, v.X) end
   b.SetRenderOpacity = function(x, v) x.opacity = v end
+  b.SetColorAndOpacity = function(x, c) x.gray = x.gray or (c.R == c.G and c.G == c.B); x.red = c.R == 1 and c.G < 0.05 and c.B < 0.05 end
   b.ForceLayoutPrepass = function(x) x.measured = x.vis == 3 and not cantMeasure end
   b.TextBlock_InputTextField.SetJustification = function() end
   b.TextBlock_InputTextField.GetDesiredSize = function(x) return { X = b.measured and #x.cur * 18 or 0, Y = b.measured and 40 or 0 } end
@@ -75,7 +77,7 @@ function nextScreen()
   at(0.1, function()
     if reuse and nextS then nextS.vis = true; call(N .. ":Show", nextS); return end
     nextS = screen("Menu_Horse_Next_Turn_C"); nextS.kids = {}
-    local canvas = obj("CanvasPanel", "/Engine/Transient.Canvas_" .. count); canvas.AddChildToCanvas = function(_, b) table.insert(nextS.kids, b) end
+    local canvas = obj("CanvasPanel", "/Engine/Transient.Canvas_" .. count); canvas.AddChildToCanvas = function(_, b) table.insert(nextS.kids, b); if b.OverrideFontSize then b.TextBlock_InputTextField.Font.Size = b.FontSizeOverride end end
     nextS.Text_SetMatch = box("/Engine/Transient.SetMatch_" .. count, "MATCH"); nextS.Text_SetMatch.GetParent = function() return canvas end; nextS.Text_SetMatch.Color = 1
     nextS.Text_SetScoreValue = box("/Engine/Transient.SetScore_" .. count, ""); nextS.Text_SetScoreValue.Color = 7
     nextS.vis = true; call(N .. ":Show", nextS) end) end
@@ -102,6 +104,7 @@ def start(widgetHooks=True, ignore=0, guard=None, settings=None, noClick=False, 
     g.files[DIR + 'out/guard.txt'] = guard; g.files[DIR + 'turns.txt'] = settings
     L.execute(SRC); g.newMode(); L.execute('for _, f in ipairs(hooks["/Script/Base.HorseGameMode:OnPlayerPawnReady"]) do f() end'); g['pass'](1); return g
 def yellow(g): return sum(b.Color == 7 and b.vis == 3 for b in g.nextS.kids.values())
+def red(g): return [b.TextBlock_InputTextField.cur for b in g.nextS.kids.values() if b.red and b.vis == 3]
 def recap(g):
     kids = [b for b in g.nextS.kids.values() if b.vis == 3 and b.opacity != 0] if g.nextS else []
     text = lambda b: b.TextBlock_InputTextField.cur
@@ -126,6 +129,9 @@ for wh in (True, False):                      # with and without the "screen ope
                 assert not wh or i == 0 or g.SCANS == scans, g.SCANS - scans                      # no searching when a turn ends
                 assert g.clicks == i + 1 and g.advances == 2 * i + 1, (g.clicks, g.advances)    # exactly one press per turn
                 assert recap(g) == want, (recap(g), want)
+                for b in g.nextS.kids.values():       # the letter: normal size and gray, then 1.5x with a bounce, and red
+                    if b.red: assert b.gray and abs(b.first * 45 - 30) < 0.01 and b.scale == 1 and b.most > 1.01 and b.FontSizeOverride == 45, (b.first, b.scale, b.most)
+                assert red(g) == ([t[2]] if t[2] else []), red(g)
                 assert yellow(g) == (1 if re.search(r' \d', want[8:]) else 0), want
                 g.startNext(); g['pass'](1); assert g.advances == 2 * i + 2
             for late in (False, True):        # the end of the game: screen stays, visible, never pressed
@@ -152,5 +158,7 @@ g = start(); g.cantMeasure = True; g.endTurn(100, 0, 'J', False); g['pass'](14)
 assert recap(g) == 'Player 1 went for 100 and missed it\nEarned the letter J'; assert all(b.Color == 1 for b in g.nextS.kids.values() if b.vis == 3)
 g = start(); g.reuse = True                   # the game may use the same screen again: no leftovers from the turn before
 for t, want in TURNS: g.endTurn(*t, False, 0.3); g['pass'](14); assert recap(g) == want; g.startNext(); g['pass'](1)
-assert len(g.nextS.kids) == 5, len(g.nextS.kids)    # before, score, after, second, all: each made once
+assert len(g.nextS.kids) == 6, len(g.nextS.kids)    # before, score, after, second, letter, all: each made once
+# the next player starts before the letter has finished: the animation stops, nothing breaks
+g = start(); g.endTurn(100, 0, 'J', False); g['pass'](2.0); g.startNext(); g['pass'](3); assert not g.errors() and not red(g), g.errors()
 print('all turn-screen checks passed')

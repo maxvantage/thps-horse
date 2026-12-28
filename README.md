@@ -26,7 +26,8 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
   animated text boxes.
 - A fourth script (`mod/HorseTurnsTool/Scripts/main.lua`) calls the results screen's own Continue action as soon as it opens,
   except at the end of a game, and adds a recap to the next player's screen.
-- Searching all game objects is slow enough to cause stutter, so the scripts search once and then look objects up by path.
+- Searching for a game object takes about 22 ms, whether by class (`FindAllOf`) or by path (`StaticFindObject`), which is a visible
+  hitch. So the scripts search once, keep the object, and check that it still exists before each use.
 - No game files are modified. The game's `.pak` archives are AES-encrypted and we never needed the key: UE4SS reads
   the live game objects instead.
 
@@ -44,6 +45,7 @@ A mod for HORSE in **Tony Hawk's Pro Skater 1 + 2** and **3 + 4** (Steam, PC) th
 | `scripts/simscore.py` | Offline test of the score line, including its fallbacks. |
 | `scripts/simfinale.py` | Offline test of the big ending. |
 | `scripts/simturns.py` | Offline test of the quicker turns. |
+| `scripts/perf/` | Dev only: times everything the mods do in the real game, to find the cause of a hitch. |
 | `scripts/luacheck.py` | Lua 5.4 syntax + BOM check. |
 | `NOTES.md` | Findings, decisions, exact commands. |
 

@@ -62,15 +62,34 @@ local function liveAll(class, wanted)
     end
     return out
 end
--- FindAllOf walks every object in the game, which can cost a visible hitch. So: search once, remember the object's path
--- (never the object, which the game may delete), and look it up by path afterwards, which is instant.
-local paths = {}
-local function pathOf(o) return o:GetFullName():match("^%S+%s+(.+)$") end
-local function byPath(p)
-    local ok, o = pcall(StaticFindObject, p)
-    if ok and o and o:IsValid() then return o end
+-- Searching for an object is slow, by class (FindAllOf) and by path (StaticFindObject) alike: about 22 ms each, more than
+-- a whole frame. So: search once, keep the object, and check it before every use. IsValid is reliable for objects the game
+-- has deleted (UE4SS keeps track of that), and comparing the name catches a new object that reuses the old one's place.
+local kept = {}                        -- path -> { the object, its full name }
+local function keep(path, o) kept[path] = { o, o:GetFullName() }; return o end
+local function pathOf(o)
+    local name = o:GetFullName()
+    local path = name:match("^%S+%s+(.+)$") or name
+    kept[path] = { o, name }
+    return path
+end
+-- instant: only finds objects that went through pathOf or findByPath before, and still exist
+local function byPath(path)
+    local k = kept[path]
+    if not k then return nil end
+    if k[1]:IsValid() and k[1]:GetFullName() == k[2] then return k[1] end
+    kept[path] = nil
     return nil
 end
+-- slow the first time: for classes, functions and default objects
+local function findByPath(path)
+    local o = byPath(path)
+    if o then return o end
+    local ok, found = pcall(StaticFindObject, path)
+    if ok and found and found:IsValid() then return keep(path, found) end
+    return nil
+end
+local paths = {}
 local function remembered(key, search)
     local o = paths[key] and byPath(paths[key])
     if o then return o end
@@ -136,11 +155,13 @@ local function cleanUp()
     mine = {}
 end
 
+local WIDGETS = "/Script/UMG.Default__WidgetBlueprintLibrary"
+
 -- a text box in the style of `status`, centred on (0.5, y); returns it and the scale that gives the wanted size
 local function makeBox(screen, status, canvas, text, y, size)
     local pc = screen:GetOwningPlayer()
     if not pc or not pc:IsValid() then pc = liveAll("PlayerController")[1] end
-    local box = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(screen, status:GetClass(), pc)
+    local box = findByPath(WIDGETS):Create(screen, status:GetClass(), pc)
     if not box or not box:IsValid() then error("text box was not created") end
     for _, prop in ipairs({ "Style", "Color", "Shadow", "Outline", "OverrideOutlineColor", "OutlineColor", "Justification" }) do
         pcall(function() box[prop] = status[prop] end)
@@ -316,7 +337,7 @@ end
 local BP = "/Game/Shared/GameModes/BP_HorseGameMode.BP_HorseGameMode_C"
 local hookedClass = nil
 local function hookBlueprint()
-    local class = StaticFindObject(BP)
+    local class = findByPath(BP)
     if not class or not class:IsValid() or class:GetAddress() == hookedClass then return end
     hookedClass = class:GetAddress()
     for _, fn in ipairs({ "ShowEndOfTurnUI", "PrepareForOutro" }) do
@@ -332,7 +353,7 @@ local hooked = false
 local function tryHooks()
     if hooked then return end
     hooked = pcall(RegisterHook, "/Script/Base.HorseGameMode:OnPlayerPawnReady", function()
-        later(50, function() cleanUp(); hookBlueprint(); gameState() end)
+        later(50, function() cleanUp(); hookBlueprint(); gameState(); findByPath(WIDGETS) end)
     end)
     if not hooked then return end
     for _, fn in ipairs({ "ShowEndOfTurnUI", "PrepareForOutro" }) do

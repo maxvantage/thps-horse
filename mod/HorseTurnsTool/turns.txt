@@ -2,3 +2,6 @@ merge=1
 pause_ms=100
 recap_y=0.73
 recap_size=30
+letter_size=1.5
+letter_seconds=1.3
+letter_delay=0.4
