@@ -38,7 +38,7 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
 - Finale look approved in game on 1+2 (blank copies of the end screen say "SWITCH TURNS"; wait for the visible one ending in the HORSE word). Slowed to 2.16 s, then 25% bigger (2.125 / 3.375), on request. Not yet played on 3+4.
 - Stutter fix (all three mods; user on 1+2: "very smooth"): `FindAllOf` walks every object, so results are remembered by path and looked up with
   `StaticFindObject`; score line is prepared on the next-player screen and only shown at turn start. simbag.py prints the number of full searches.
-- **`mod\HorseTurnsTool` (v1.3, 2026-12-27; not yet played on 3+4):** one press between turns instead of two.
+- **`mod\HorseTurnsTool` (v1.3, 2026-12-27; also played on 3+4 (Foundry, 6 turns, no errors, with v1.3.1)):** one press between turns instead of two.
   Hides `Menu_Horse_End_Turn_C`, calls its own `BndEvt__Button_Continue_...` function, and adds a recap line to `Menu_Horse_Next_Turn_C`.
   Success = `AdvanceGameplayState` runs (it runs once per Continue press on either screen). Never presses on the game-over screen; after two ignored
   presses it shows the game's screen again. Settings in `turns.txt` (`merge=0` = off). Offline test: `scripts\simturns.py`.
@@ -52,7 +52,7 @@ Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
   game 0.7 s at most turn changes and up to 1.7 s at new challenges (33+ lookups each). Fix (after v1.3): keep the objects themselves and check `IsValid` + full name
   (UE4SS v4.0.0 tracks deletions, see LuaUObject.hpp). simbag: 5925 slow searches before, 3 after. Retest in THPS12 (2026-12-27): no freezes; long frames at turn changes are 30-57 ms, our part 0-14 ms;
   Published as v1.3.1. v1.2 and v1.3 have the freeze.
-- Earned letter in the recap grows 1.5x and turns gray -> red like the ending (`letter_*` in `turns.txt`; installed on THPS12, not yet seen in game). The letter sound is lost with the skipped screen; user is OK with that.
+- Earned letter in the recap grows 1.5x and turns gray -> red like the ending (`letter_*` in `turns.txt`; played on 1+2 and 3+4). The letter sound is lost with the skipped screen; user is OK with that.
 - Horse sound: not started. `UI_Menu_Results_Horse_Final_Appear_Play` exists (probably the generic sound heard now). Don't ship the original game's audio.
 
 Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).
