@@ -1,4 +1,4 @@
--- HorseSpotsTool (UE4SS Lua mod) for THPS 3+4
+-- HorseSpotsTool (UE4SS Lua mod) for THPS 1+2 and THPS 3+4 (both games share these classes)
 --
 -- SHUFFLE BAG: in HORSE, every HORSE-eligible start on the level is used once before any start repeats.
 --   How: the game picks randomly among starts whose GameModeFlags has the HORSE bit (1<<13) and reads the
@@ -15,8 +15,8 @@
 -- Files are written under ue4ss/Mods/HorseSpotsTool/out/ (relative to the game's Binaries\Win64).
 
 local OUT = "ue4ss/Mods/HorseSpotsTool/out/"
-local HORSE_MODE = 13 -- ESubGameMode::Horse; GameModeFlags bit (1<<mode) set = mode allowed
-local HORSE_BIT = 1 << HORSE_MODE
+local HORSE_MODE = 13 -- fallback; the real value is read from the game's ESubGameMode enum below
+local HORSE_BIT = 1 << HORSE_MODE -- GameModeFlags bit (1<<mode) set = mode allowed
 local SHUFFLE_BAG = true
 local TRACE = false            -- detailed per-event trace to out/horse_events.csv (debug only)
 local MAX_PLACE_DIST = 200     -- skater must be within this many cm of a start to count as "placed there"
@@ -44,6 +44,22 @@ local function appendLine(path, line, header)
     if not f then log("cannot open " .. path); return false end
     if not exists and header then f:write(header .. "\n") end
     f:write(line .. "\n"); f:close(); return true
+end
+
+-- look up ESubGameMode::Horse in the running game instead of trusting the constant
+local function resolveHorseMode()
+    local found
+    local ok = pcall(function()
+        StaticFindObject("/Script/Base.ESubGameMode"):ForEachName(function(name, value)
+            if name:ToString():match("::Horse$") then found = value end
+        end)
+    end)
+    if ok and math.type(found) == "integer" and found > 0 and found < 31 then
+        HORSE_MODE = found; HORSE_BIT = 1 << found
+        log("HORSE mode number read from game: " .. found)
+    else
+        log("could not read HORSE mode number; using " .. HORSE_MODE)
+    end
 end
 
 -- "/Game/Environments/THPS4/Alcatraz/Alcatraz.Alcatraz:PersistentLevel.X" -> "Alcatraz"
@@ -94,7 +110,18 @@ local function applyFlags()
     captureOriginals(level)
     local only = TEST_ONLY_STARTS[level]
     local changed = 0
-    for _, s in ipairs(placedStarts()) do
+    local starts = placedStarts()
+    -- never leave the game without a HORSE start: if the bag would exclude every loaded one, ignore the bag
+    local useBag = false
+    if SHUFFLE_BAG and bag.level == level then
+        for _, s in ipairs(starts) do
+            local p = startPath(s)
+            local o = originalFlags[p]
+            if o and o.level == level and (o.flags & HORSE_BIT) ~= 0 and (not only or only[o.name])
+                and not bag.used[p] and bag.blocked ~= p then useBag = true; break end
+        end
+    end
+    for _, s in ipairs(starts) do
         local p = startPath(s)
         local o = originalFlags[p]
         if o and o.level == level then
@@ -102,11 +129,11 @@ local function applyFlags()
             if only then
                 if only[o.name] then want = want | HORSE_BIT else want = want & ~HORSE_BIT end
             end
-            if SHUFFLE_BAG and bag.level == level and (bag.used[p] or bag.blocked == p) then
+            if useBag and (bag.used[p] or bag.blocked == p) then
                 want = want & ~HORSE_BIT
             end
             local ok, cur = pcall(function() return s.GameModeFlags end)
-            if ok and cur ~= want then s.GameModeFlags = want; changed = changed + 1 end
+            if ok and type(cur) == "number" and cur ~= want then s.GameModeFlags = want; changed = changed + 1 end
         end
     end
     if changed > 0 and TRACE then log(string.format("%s: updated HORSE flags on %d starts", level, changed)) end
@@ -115,8 +142,10 @@ end
 local function eligiblePaths(level)
     local only = TEST_ONLY_STARTS[level]
     local list = {}
-    for p, o in pairs(originalFlags) do
-        if o.level == level and (o.flags & HORSE_BIT) ~= 0 and (not only or only[o.name]) then table.insert(list, p) end
+    for _, s in ipairs(placedStarts()) do      -- only starts that are loaded right now can be picked
+        local p = startPath(s)
+        local o = originalFlags[p]
+        if o and o.level == level and (o.flags & HORSE_BIT) ~= 0 and (not only or only[o.name]) then table.insert(list, p) end
     end
     return list
 end
@@ -196,7 +225,7 @@ local function dumpStarts()
     for _, s in ipairs(starts) do
         local loc, rot = s:K2_GetActorLocation(), s:K2_GetActorRotation()
         local flags = 0
-        pcall(function() flags = s.GameModeFlags end)
+        pcall(function() local v = s.GameModeFlags; if type(v) == "number" then flags = v end end)
         local o = originalFlags[startPath(s)]
         local orig = o and o.flags or flags
         local oh = (orig & HORSE_BIT) ~= 0 and 1 or 0
@@ -252,6 +281,7 @@ local function tryHooks()
     log("hooked HorseGameMode events")
 end
 
+resolveHorseMode()
 tryHooks()
 NotifyOnNewObject("/Script/Base.HorseGameMode", function()
     tryHooks()

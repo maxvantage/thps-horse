@@ -4,6 +4,9 @@ A fake 'game picker' chooses uniformly among starts whose HORSE bit is currently
 
 usage: simbag.py [challenges] [--sublevel] [--no-horse]
   --sublevel : starts live in a streamed sub-level package (Alcatraz_Sub), game mode in the persistent map
+  --few K    : only K HORSE-eligible starts on the level
+  --ghosts   : half the starts unload after the first challenges (streaming); must never run out of spots
+  --mode M   : the game's enum says HORSE is mode M (flags shifted to match)
   --no-horse : no live HorseGameMode (other game modes): flags must stay untouched
 """
 import sys, csv, random, os
@@ -13,6 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 30
 SUB = '--sublevel' in sys.argv
 NOHORSE = '--no-horse' in sys.argv
+opt = lambda n, d: int(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
+FEW, MODE, GHOSTS = opt('--few', 99), opt('--mode', 13), '--ghosts' in sys.argv
 starts_csv = os.path.join(ROOT, 'dumps', 'THPS34', 'spots', 'starts_Alcatraz.csv')
 
 L = lua54.LuaRuntime(unpack_returned_tuples=True)
@@ -56,6 +61,14 @@ function FindAllOf(cls)
   if cls == "PlayerController" then return {pc} end
   return {}
 end
+ENUM_HORSE = 13
+function StaticFindObject(path)
+  if path ~= "/Script/Base.ESubGameMode" then return nil end
+  return {ForEachName = function(_, cb)
+    cb({ToString=function() return "ESubGameMode::Graffiti" end}, ENUM_HORSE - 1)
+    cb({ToString=function() return "ESubGameMode::Horse" end}, ENUM_HORSE)
+  end}
+end
 function FindFirstOf(cls) return nil end
 function RegisterHook(path, fn) HOOKS[path] = fn end
 function NotifyOnNewObject(cls, fn) end
@@ -66,8 +79,14 @@ Key = setmetatable({}, {__index=function(_, k) return k end})
 ModifierKey = setmetatable({}, {__index=function(_, k) return k end})
 ''')
 with open(starts_csv, newline='') as f:
+    left = FEW
+    L.globals().ENUM_HORSE = MODE
     for r in csv.DictReader(f):
-        L.globals().addStart(r['name'], float(r['x']), float(r['y']), float(r['z']), float(r['yaw']), int(r['game_mode_flags']))
+        fl = int(r['game_mode_flags'])
+        h = (fl >> 13) & 1 and left > 0
+        left -= bool(h)
+        fl = fl & ~(1 << 13) & ~(1 << MODE) | ((1 << MODE) if h else 0)
+        L.globals().addStart(r['name'], float(r['x']), float(r['y']), float(r['z']), float(r['yaw']), fl)
 
 if SUB: L.globals().STARTPKG = '/Game/Environments/THPS4/Alcatraz/Alcatraz_Sub.Alcatraz_Sub'
 if NOHORSE: L.globals().HORSE_LIVE = False
@@ -80,11 +99,15 @@ adv = G.HOOKS['/Script/Base.HorseGameMode:AdvanceGameplayState']
 assert hook, 'OnPlayerPawnReady hook not registered'
 starts = [G.STARTS[i + 1] for i in range(len(G.STARTS))]
 orig = [s.GameModeFlags for s in starts]
-HB = 1 << 13
+HB = 1 << MODE
 random.seed(1)
 seq = []
 for c in range(N):
+    if GHOSTS and c == 3:
+        L.execute('local n = {}; for i, s in ipairs(STARTS) do if i % 2 == 0 then table.insert(n, s) end end; STARTS = n')
+        starts = [G.STARTS[i + 1] for i in range(len(G.STARTS))]; seq = []
     elig = [i for i, s in enumerate(starts) if s.GameModeFlags & HB]
+    assert elig, f'challenge {c + 1}: NO HORSE start left for the game to pick'
     pick = random.choice(elig)
     G.PAWN_AT = pick + 1
     for _ in range(2):          # setter + challenger at the same spot
@@ -98,8 +121,12 @@ errs = [l for l in log if 'error' in l]
 print(f'{len(log)} lua log lines, {len(errs)} errors' + (': ' + errs[0].strip() if errs else ''))
 # check: no repeats within each cycle of 12, no back-to-back
 names = [s for s in seq]
-k = sum(1 for s in starts if s.GameModeFlags & HB or True) and 12
-ok = all(len(set(names[i:i + k])) == len(names[i:i + k]) for i in range(0, len(names), k)) and all(a != b for a, b in zip(names, names[1:]))
+K = len(set(names))      # distinct spots available
+def cycles_ok(ns): return all(len(set(ns[i:i + K])) == len(ns[i:i + K]) for i in range(0, len(ns), K))
+no_b2b = K == 1 or all(a != b for a, b in zip(names, names[1:]))
+# with --ghosts some spots were used before unloading, so the first cycle is short: allow any cycle offset
+ok = no_b2b and (any(cycles_ok(names[j:]) for j in range(K)) if GHOSTS else cycles_ok(names))
+print('distinct spots:', K)
 print('shuffle-bag property holds:', ok)
 if NOHORSE:
     print('flags untouched outside HORSE:', all(s.GameModeFlags == o for s, o in zip(starts, orig)))

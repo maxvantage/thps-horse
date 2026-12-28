@@ -6,6 +6,7 @@ dumps/
 dist/
 # mod runtime output
 mod/HorseSpotsTool/out/*.csv
+mod/HorseScoreTool/out/
 # AES-key research scripts (dead end; keep local, don't publish)
 scripts/findkey*.py
 scripts/memkey.py

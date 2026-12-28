@@ -1,20 +1,37 @@
 # THPS HORSE spots mod: notes
 
-## Start here (status as of 2026-12-01)
+## Start here (status as of 2026-12-27, v1.1)
 
-**What exists:** a UE4SS Lua mod for THPS 3+4 ("HORSE Shuffle") that makes HORSE use every eligible start spot
-on a level once before any repeat. Working in-game on Alcatraz; other levels verified offline only.
-- Mod source: `mod\HorseSpotsTool\Scripts\main.lua`. End-user package: `package\HorseShuffle\` (zip in `dist\`).
-- Installed on this PC in **dev mode** (UE4SS on-screen window, console/cheat add-ons on, hot reload on) via
-  `scripts\ue4ss.ps1`. For normal play, run `package\HorseShuffle\Install.cmd` once with the game closed: it
-  re-installs in **play mode** (no window, only our mod) and keeps the same files/locations.
-- No Claude needed to play: UE4SS + the script load automatically with the game.
+**What exists:** "HORSE Shuffle", two UE4SS Lua mods for THPS 1+2 and THPS 3+4:
+- `mod\HorseSpotsTool`: every eligible HORSE start spot on a level is used once before any repeat.
+- `mod\HorseScoreTool`: shows "Going for N" (the score to beat) beside the climbing combo score.
+- End-user package: `package\HorseShuffle\` (copies of both; keep in sync with `mod\`). Zip in `dist\`, attached to the GitHub release.
+- Play mode (no window, only our mods) = `package\HorseShuffle\Install.cmd`. Dev mode (UE4SS window, hot reload) =
+  `scripts\ue4ss.ps1 -Game THPS12|THPS34 -Action install`; that script only handles HorseSpotsTool, so copy HorseScoreTool by hand.
+- No Claude needed to play: UE4SS + the scripts load automatically with the game.
 
-**Next planned step (user, 2026-12-01): extend to THPS 1+2.** Suggested order: install UE4SS in THPS12
-(`.\scripts\ue4ss.ps1 -Game THPS12 -Action install`; check the log for engine version + hooks; 1+2 is an older
-UE4 (pak V8B, ~4.22-4.24), so UE4SS may need a custom config), play a local HORSE game, Ctrl+J/Ctrl+K dumps, find
-1+2's HORSE game mode and player-start class + how it marks HORSE-eligible starts, then generalise main.lua
-(class names / mode bit per game) and add a THPS12 option to the package installer.
+**THPS 1+2 (build 12545762, UE 4.24):** UE4SS v4.0.0 works (early scans fail while SteamStub unpacks, a later attempt succeeds). Same
+`/Script/Base.HorseGameMode`, `AlcatrazPlayerStart` and HORSE mode number (13; now read from the game's `ESubGameMode` enum).
+
+**Real two-player tests, all passed (2026-12-27):** School2, NYC, Venice, Hangar (1+2); Canada, Airport (3+4). All of these have 8 HORSE spots.
+Logs: `dumps\THPS12\spots\`, `dumps\THPS34\run5\`.
+
+**Fixed since v1.0:** the bag could clear the HORSE bit on every loaded start (one-spot levels, unloaded starts; `simbag.py --few 1`, `--ghosts`);
+`dumpStarts` errored if a start's GameModeFlags wasn't a number while a level was loading (type checks added; that fix is tested offline only).
+
+**HorseScoreTool details:**
+- Score: `HorseGameState.CurrentComboScoreToBeat`. Shown after `AdvanceGameplayState` when it's > 0 and equal to `PreviousComboScoreToBeat`
+  (= a turn is being played). In 3+4 the state swaps faster, so the line appears about 1 s before the turn; harmless.
+- Text box: `WidgetBlueprintLibrary:Create` with the class and style of `Widget_SharedHUD_C.Widget_GameModeText` (the "Horse" label), added to
+  that label's canvas with `AddChildToCanvas`, so nothing already on screen moves.
+- Position: `position.txt`, re-read each turn. x=0.63, y=0.841 (user's choice; x=0.5, y=0.80 covered the skateboard). The score is fixed at
+  y~0.80-0.83 and trick names wrap downward from it.
+- Fallback: second line under the "Horse" label (this was the first version, which also worked in game). `out\line_guard.txt` = "trying" means the
+  last attempt didn't finish. `out\layout.txt` records the trick feed's layout.
+- Offline test: `scripts\simscore.py`.
+
+Gotcha: UE4SS's BPModLoaderMod creates an empty `Content\Paks\LogicMods` (dev mode only).
+
 Public repo: https://github.com/maxvantage/thps-horse
 
 **Next time, depending on what you want:**
@@ -27,10 +44,8 @@ Public repo: https://github.com/maxvantage/thps-horse
   `.\scripts\ue4ss.ps1 -Game THPS34 -Action uninstall`), then look for a newer UE4SS release and update the URL +
   SHA-256 in `package\HorseShuffle\install.ps1` and `tools\`. Re-check the class/property names below with a fresh
   UE4SS object dump (Ctrl+J in dev mode).
-- *THPS 1+2:* not started. Same approach likely (UE4SS, find its player-start class and mode flags); its exe is
-  SteamStub-encrypted on disk but UE4SS works at runtime.
 - *Before any in-game test of script changes:* `tools\venv\Scripts\python.exe -I scripts\luacheck.py <lua>` and
-  `tools\venv\Scripts\python.exe -I scripts\simbag.py 26` (also `--sublevel`, `--no-horse`).
+  `tools\venv\Scripts\python.exe -I scripts\simbag.py 26` (also `--sublevel`, `--no-horse`, `--few K`, `--ghosts`, `--mode M`), plus `scripts\simscore.py`.
 - *Rebuild the Python venv if `tools\` is gone:* `python -m venv tools\venv` then
   `tools\venv\Scripts\python.exe -m pip install pycryptodome numpy unicorn capstone lupa`.
 
